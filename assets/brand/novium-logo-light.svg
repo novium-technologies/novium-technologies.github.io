@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 64" role="img" aria-label="Novium Technologies">
+  <defs>
+    <linearGradient id="nbg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2b2fff"/><stop offset=".55" stop-color="#5b3dff"/><stop offset="1" stop-color="#00c8ff"/></linearGradient>
+    <radialGradient id="nsh" cx=".25" cy=".15" r=".8"><stop offset="0" stop-color="#fff" stop-opacity=".35"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#nbg)"/>
+  <rect width="64" height="64" rx="16" fill="url(#nsh)"/>
+  <path d="M20 47V18.5L44 45.5V17" fill="none" stroke="#fff" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="44" cy="17" r="4" fill="#ffd166"/>
+
+  <text x="78" y="41" font-family="Inter, Manrope, Arial, sans-serif" font-weight="800" font-size="34" letter-spacing="-1.5" fill="#ffffff">novium<tspan fill="#ffb938">.</tspan></text>
+  <text x="80" y="57" font-family="Inter, Manrope, Arial, sans-serif" font-weight="700" font-size="9.5" letter-spacing="3.2" fill="#7cf2ff">TECHNOLOGIES</text>
+</svg>
