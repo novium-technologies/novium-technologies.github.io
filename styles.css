@@ -61,8 +61,8 @@
 /* ---- Novium brand, Dec 2026: deep green, cream, sage, Outfit ---- */
 :root{--sans:'Outfit',Arial,sans-serif;--display:'Outfit',Arial,sans-serif;--cream:#f2ebdc;--sage:#5b7a6b;--sage-light:#b9cbbf;--paper-warm:#f6f1e7}
 body{color:var(--ink)}
-.brand-lockup{display:block;width:auto;height:44px}
-.footer-brand .brand-lockup{height:34px}
+.brand-lockup{display:block;width:auto;height:54px}
+.footer-brand .brand-lockup{height:40px}
 .hero h1,.section-heading h2,.client-copy h2,.about-copy h2,.contact-copy h2{letter-spacing:-1.6px}
 .hero h1{letter-spacing:-2.4px}
 .hero h1 span,.section-heading h2 span,.client-copy h2>span,.about-copy h2 span{color:var(--sage)}
@@ -75,4 +75,4 @@ body{color:var(--ink)}
 .contact-copy h2 em{color:var(--cream)}
 .mock-cta,.market-copy button{background:var(--navy)}
 .main-nav>a:hover{color:var(--sage)}
-@media(max-width:640px){.brand-lockup{height:38px}.footer-brand .brand-lockup{height:30px}}
+@media(max-width:640px){.brand-lockup{height:46px}.footer-brand .brand-lockup{height:36px}}
