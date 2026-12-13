@@ -121,3 +121,4 @@ body{color:var(--ink)}
 .faq-item p{margin:0 0 22px;padding-right:36px;color:#4d5e56;line-height:1.65;font-size:16px}
 @media(max-width:900px){.how-steps{grid-template-columns:1fr 1fr}.how-step::after{display:none}.faq-grid{grid-template-columns:1fr;gap:28px}}
 @media(max-width:640px){.how,.faq{padding-top:64px}.faq{padding-bottom:64px}.how-steps{grid-template-columns:1fr;gap:14px}.how-cta{flex-direction:column;align-items:stretch}.how-cta .button{justify-content:center}.faq-item summary{font-size:16.5px;padding:18px 0}.faq-item p{padding-right:0}}
+.mark-glyph{display:inline-block;vertical-align:middle;object-fit:contain}.hero-caption .mark-glyph{margin-top:-2px}.contact-spark .mark-glyph{opacity:.75}
