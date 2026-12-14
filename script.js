@@ -46,4 +46,40 @@
   } else {
     revealItems.forEach((item) => item.classList.add('is-visible'));
   }
+  // FAQ: one answer open at a time, animated. Ported from Watermelon UI "Card Split Accordian" (MIT).
+  const faqItems = Array.from(document.querySelectorAll('.faq-item'));
+  if (faqItems.length) {
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const mark = () => {
+      const openIndex = faqItems.findIndex((item) => item.classList.contains('is-open'));
+      faqItems.forEach((item, i) => {
+        item.classList.toggle('is-before-open', openIndex > -1 && i === openIndex - 1);
+        item.classList.toggle('is-after-open', openIndex > -1 && i === openIndex + 1);
+      });
+    };
+    const close = (item) => {
+      item.classList.remove('is-open');
+      if (reduce) { item.open = false; return; }
+      const body = item.querySelector('.faq-body');
+      const done = () => { if (!item.classList.contains('is-open')) item.open = false; };
+      body.addEventListener('transitionend', done, { once: true });
+      setTimeout(done, 600);
+    };
+    faqItems.forEach((item) => {
+      if (item.open) item.classList.add('is-open');
+      item.querySelector('summary').addEventListener('click', (event) => {
+        event.preventDefault();
+        const opening = !item.classList.contains('is-open');
+        faqItems.forEach((other) => { if (other !== item && other.classList.contains('is-open')) close(other); });
+        if (opening) {
+          item.open = true;
+          requestAnimationFrame(() => requestAnimationFrame(() => { item.classList.add('is-open'); mark(); }));
+        } else {
+          close(item);
+        }
+        mark();
+      });
+    });
+    mark();
+  }
 }());

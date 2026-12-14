@@ -122,3 +122,55 @@ body{color:var(--ink)}
 @media(max-width:900px){.how-steps{grid-template-columns:1fr 1fr}.how-step::after{display:none}.faq-grid{grid-template-columns:1fr;gap:28px}}
 @media(max-width:640px){.how,.faq{padding-top:64px}.faq{padding-bottom:64px}.how-steps{grid-template-columns:1fr;gap:14px}.how-cta{flex-direction:column;align-items:stretch}.how-cta .button{justify-content:center}.faq-item summary{font-size:16.5px;padding:18px 0}.faq-item p{padding-right:0}}
 .mark-glyph{display:inline-block;vertical-align:middle;object-fit:contain}.hero-caption .mark-glyph{margin-top:-2px}.contact-spark .mark-glyph{opacity:.75}
+/* ---------- Borrowed UI pieces, restyled for Novium ---------- */
+/* From Uiverse.io by cssbuttons-io ("Learn More" button, massive-mayfly-74), MIT License.
+   Restyled: Novium green and cream, Outfit, sentence case, width fits the label. */
+.grow-cta{position:relative;display:inline-flex;align-items:center;min-height:52px;padding:0 24px 0 64px;border-radius:999px;font-weight:600;font-size:15px;color:var(--navy);text-decoration:none;isolation:isolate}
+.grow-cta .grow-circle{position:absolute;z-index:-1;left:0;top:0;bottom:0;display:block;margin:0;width:100%;border-radius:999px;background:var(--navy);transition:width .45s cubic-bezier(.65,0,.076,1),background .2s}
+.grow-cta .grow-arrow{position:absolute;top:0;bottom:0;left:15px;width:18px;height:2px;margin:auto;background:var(--cream);transition:transform .45s cubic-bezier(.65,0,.076,1),background .45s cubic-bezier(.65,0,.076,1)}
+.grow-cta .grow-arrow::before{content:"";position:absolute;top:-4.6px;right:1px;width:10px;height:10px;border-top:2px solid var(--cream);border-right:2px solid var(--cream);transform:rotate(45deg)}
+.grow-cta .grow-text{display:block;margin:0;position:relative;color:var(--cream);font-size:15px;transition:color .45s cubic-bezier(.65,0,.076,1);white-space:nowrap}
+.demo-strip .grow-cta .grow-text{margin-top:0}
+.grow-cta:active .grow-circle{background:#2a5d48}
+.grow-cta:focus-visible{outline:2px solid var(--sage);outline-offset:3px}
+/* On a mouse or trackpad: rests as a circle, grows into a pill on hover (the Uiverse effect). Touch screens keep the full pill. */
+@media(hover:hover){
+.grow-cta .grow-circle{width:52px}
+.grow-cta .grow-arrow{background:none}
+.grow-cta .grow-text{color:var(--navy)}
+.grow-cta:hover .grow-circle,.grow-cta:focus-visible .grow-circle{width:100%}
+.grow-cta:hover .grow-arrow,.grow-cta:focus-visible .grow-arrow{background:var(--cream);transform:translateX(6px)}
+.grow-cta:hover .grow-text,.grow-cta:focus-visible .grow-text{color:var(--cream)}
+}
+@media(max-width:640px){.how-cta .grow-cta,.demo-strip .grow-cta{width:100%;justify-content:center}}
+
+/* From Uiverse.io by alexmaracinaru (CTA with growing underline, empty-moose-12), MIT License.
+   Restyled: Novium green and sage, sentence case, no letter spacing. */
+.text-link .link-line{position:relative;padding-bottom:3px;font-size:inherit;color:inherit}
+.text-link .link-line::after{content:"";position:absolute;left:0;bottom:0;width:100%;height:2px;background:var(--sage);transform:scaleX(0);transform-origin:bottom right;transition:transform .25s ease-out}
+.text-link:hover .link-line::after,.text-link:focus-visible .link-line::after{transform:scaleX(1);transform-origin:bottom left}
+.text-link .icon{transform:translateX(-6px);transition:transform .3s ease}
+.text-link:hover .icon,.text-link:focus-visible .icon{transform:translateX(0)}
+.text-link:active .icon{transform:scale(.9)}
+
+/* Ported from Watermelon UI (ui.watermelon.sh) "Card Split Accordian", MIT License.
+   Original is React + Motion; rebuilt here in plain CSS and a few lines of JS.
+   The open question splits away from its neighbours, and their corners round off. */
+.faq-list{border-top:0;display:flex;flex-direction:column}
+.faq-item{--r:18px;background:#fff;border:1px solid var(--line);border-top-width:0;border-radius:0;margin:0;transition:margin .5s cubic-bezier(.22,1,.36,1),border-radius .5s cubic-bezier(.22,1,.36,1),box-shadow .3s}
+.faq-item:first-child,.faq-item.is-after-open,.faq-item.is-open{border-top-width:1px}
+.faq-item.is-before-open{border-bottom-width:1px}
+.faq-item:first-child{border-top-left-radius:var(--r);border-top-right-radius:var(--r)}
+.faq-item:last-child{border-bottom-left-radius:var(--r);border-bottom-right-radius:var(--r)}
+.faq-item.is-before-open{border-bottom-left-radius:var(--r);border-bottom-right-radius:var(--r)}
+.faq-item.is-after-open{border-top-left-radius:var(--r);border-top-right-radius:var(--r)}
+.faq-item.is-open{border-radius:var(--r);margin:12px 0;box-shadow:0 10px 30px rgba(31,77,58,.08)}
+.faq-item.is-open:first-child{margin-top:0}
+.faq-item.is-open:last-child{margin-bottom:0}
+.faq-item summary{padding:20px 22px}
+.faq-body{display:grid;grid-template-rows:0fr;transition:grid-template-rows .45s cubic-bezier(.22,1,.36,1)}
+.faq-body>div{overflow:hidden}
+.faq-item.is-open .faq-body{grid-template-rows:1fr}
+.faq-item p{margin:0;padding:0 58px 22px 22px}
+@media(max-width:640px){.faq-item summary{padding:17px 18px}.faq-item p{padding:0 18px 18px}}
+@media(prefers-reduced-motion:reduce){.faq-item,.faq-body,.grow-cta .grow-circle,.grow-cta .grow-arrow,.grow-cta .grow-text,.text-link .icon,.text-link .link-line::after{transition:none}}
