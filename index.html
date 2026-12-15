@@ -21,6 +21,7 @@
   <meta property="og:type" content="website">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="stylesheet" href="styles.css?v=20261215b">
+  <link rel="stylesheet" href="build-story.css">
   <style id="np-intro-css">.np-intro{display:none} .np-on .np-intro{display:flex;position:fixed;inset:0;z-index:1000;align-items:center;justify-content:center;pointer-events:auto} .np-done .np-intro{display:none} .np-on .hero .reveal{opacity:1;transform:none;transition:none} .np-done .site-header,.np-done .hero-copy>*,.np-done .hero-art{animation:none!important} @media (prefers-reduced-motion:reduce){.np-intro{display:none!important}} .np-mark .np-l,.np-mark .np-r{transform-box:fill-box}  /* Option B: green curtain with the mark lifts away, page comes in behind it */ .np-intro--b{background:#1f4d3a;animation:npB-lift .6s cubic-bezier(.76,0,.24,1) .56s both} .np-b-mark{width:min(34vw,170px);aspect-ratio:392/320;animation:npB-markup .6s cubic-bezier(.76,0,.24,1) .56s both} .np-b-mark svg{width:100%;height:100%;overflow:hidden;display:block} .np-b-mark .np-l{animation:npB-rise .46s cubic-bezier(.2,.8,.2,1) 0s both} .np-b-mark .np-r{animation:npB-rise .46s cubic-bezier(.2,.8,.2,1) .07s both} @keyframes npB-rise{from{transform:translateY(112%)}to{transform:none}} @keyframes npB-lift{0%{transform:none;border-radius:0}60%{border-radius:0 0 50% 50%/0 0 10vh 10vh}100%{transform:translateY(-100%);border-radius:0 0 50% 50%/0 0 14vh 14vh;visibility:hidden}} @keyframes npB-markup{to{transform:translateY(-22vh);opacity:0}} .np-on .site-header{animation:npB-down .45s cubic-bezier(.2,.8,.2,1) .95s both} .np-on .hero-copy>*{animation:npB-up .55s cubic-bezier(.2,.8,.2,1) both} .np-on .hero-copy>:nth-child(1){animation-delay:.82s} .np-on .hero-copy>:nth-child(2){animation-delay:.88s} .np-on .hero-copy>:nth-child(3){animation-delay:.94s} .np-on .hero-copy>:nth-child(n+4){animation-delay:1s} .np-on .hero-art{animation:npB-up .6s cubic-bezier(.2,.8,.2,1) .9s both} @keyframes npB-down{from{opacity:0;transform:translateY(-12px)}to{opacity:1;transform:none}} @keyframes npB-up{from{opacity:0;transform:translateY(34px)}to{opacity:1;transform:none}}</style>
   <script>(function(d){try{var q=/[?&]intro\b/.test(location.search);if(matchMedia('(prefers-reduced-motion: reduce)').matches||(!q&&sessionStorage.getItem('np-intro')))return;sessionStorage.setItem('np-intro','1')}catch(e){return}d.classList.add('np-on');var end=function(){d.classList.add('np-done')};setTimeout(end,1700);addEventListener('keydown',end,{once:true});addEventListener('pointerdown',end,{once:true})}(document.documentElement));</script>
 </head>
@@ -98,6 +99,51 @@
             <li>Your retention is <span>still out there.</span></li>
           </ul>
           <p>On most contracts, 5 to 10% of every bill is held back as retention, and it’s easy to lose track of. Novium shows what every client is holding, per project, and when each release is due.</p>
+        </div>
+      </div>
+      <!-- Scroll story: a steel building goes up as the visitor scrolls, one feature per stage -->
+      <div class="build-story" id="build" aria-labelledby="build-title">
+        <div class="section-wrap build-intro reveal"><div><span class="eyebrow">From BOQ to handover</span><h2 id="build-title">Watch your job <span>go up.</span></h2></div><p>Follow a steel building from the first frame to handover. At every stage, see what Novium keeps track of for you, and tap any stage to ask us about it on WhatsApp.</p></div>
+        <div class="build-stage">
+          <div class="build-sticky">
+            <div class="build-scene" aria-hidden="true">
+              <img class="build-fallback" src="assets/work/steel-building-3d.jpg" alt="" width="1600" height="940" loading="lazy" decoding="async">
+              <canvas class="build-canvas"></canvas>
+              <span class="build-tag"><i></i> Sample project · 48 m × 20 m steel shed</span>
+            </div>
+            <ol class="build-steps">
+              <li class="build-step" data-step="0">
+                <span class="build-kicker"><b>01</b> Frames go up</span>
+                <h3>BOQ to erection, by the ton</h3>
+                <p>Track every ton from BOQ through fabrication, dispatch and erection, and see your real cost per ton against budget.</p>
+                <div class="build-meter" data-from="0" data-to="68" data-unit="t" style="--fill:100%"><span><em>Erected</em><strong><output>68</output> of 68 t</strong></span><i><b></b></i></div>
+                <a class="build-whatsapp" href="https://wa.me/919895463660?text=Hi%20Novium%2C%20I%27d%20like%20to%20see%20how%20the%20ERP%20tracks%20BOQ%20to%20erection%20by%20the%20ton." target="_blank" rel="noopener noreferrer"><svg class="icon"><use href="#i-whatsapp"/></svg> Ask about this on WhatsApp <svg class="icon"><use href="#i-arrow"/></svg></a>
+              </li>
+              <li class="build-step" data-step="1">
+                <span class="build-kicker"><b>02</b> Purlins and girts</span>
+                <h3>Job cost against budget, live</h3>
+                <p>Know what each job is really costing while it’s still running, not after it closes.</p>
+                <div class="build-meter" data-from="0" data-to="31200" data-max="40000" data-unit="OMR" style="--fill:78%"><span><em>Spent so far</em><strong>OMR <output>31,200</output> of 40,000</strong></span><i><b></b></i></div>
+                <a class="build-whatsapp" href="https://wa.me/919895463660?text=Hi%20Novium%2C%20I%27d%20like%20to%20see%20live%20job%20cost%20against%20budget%20in%20the%20ERP." target="_blank" rel="noopener noreferrer"><svg class="icon"><use href="#i-whatsapp"/></svg> Ask about this on WhatsApp <svg class="icon"><use href="#i-arrow"/></svg></a>
+              </li>
+              <li class="build-step build-step-lead" data-step="2">
+                <span class="build-kicker"><b>03</b> Cladding on</span>
+                <h3>Progress bills &amp; retention</h3>
+                <p>Raise the next bill as soon as a stage is done, and see what each client is holding as retention and when it’s due back.</p>
+                <div class="build-meter" data-from="0" data-to="4850" data-max="4850" data-unit="OMR"><span><em>Retention held</em><strong>OMR <output>4,850</output></strong></span><i><b></b></i></div>
+                <a class="build-whatsapp" href="https://wa.me/919895463660?text=Hi%20Novium%2C%20I%27d%20like%20to%20see%20progress%20bills%20and%20retention%20tracking%20in%20the%20ERP." target="_blank" rel="noopener noreferrer"><svg class="icon"><use href="#i-whatsapp"/></svg> Ask about this on WhatsApp <svg class="icon"><use href="#i-arrow"/></svg></a>
+              </li>
+              <li class="build-step" data-step="3">
+                <span class="build-kicker"><b>04</b> Handover</span>
+                <h3>Approve from your phone</h3>
+                <p>A payment request goes from accounts to the project engineer to the MD, and each approves with one tap, from the office or the site.</p>
+                <div class="build-chain"><span>Accounts</span><span>Engineer</span><span>MD</span></div>
+                <a class="build-whatsapp" href="https://wa.me/919895463660?text=Hi%20Novium%2C%20I%27d%20like%20to%20see%20phone%20approvals%20in%20the%20ERP." target="_blank" rel="noopener noreferrer"><svg class="icon"><use href="#i-whatsapp"/></svg> Ask about this on WhatsApp <svg class="icon"><use href="#i-arrow"/></svg></a>
+              </li>
+            </ol>
+            <div class="build-rail" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+            <small class="build-note">Figures are sample figures.</small>
+          </div>
         </div>
       </div>
       <div class="section-wrap contractor-body">
@@ -183,5 +229,6 @@
   <!-- Footer -->
   <footer class="site-footer"><div class="footer-inner"><a class="brand footer-brand" href="#top" aria-label="Novium Technologies"><img class="brand-lockup" src="assets/brand/novium-logo-green.svg" alt="Novium Technologies" width="109" height="34"></a><span>Thoughtful software. Made together.</span><a href="https://mail.google.com/mail/?view=cm&amp;fs=1&amp;to=asifvm15@gmail.com&amp;su=Project%20enquiry%20for%20Novium" target="_blank" rel="noopener noreferrer">Say hello <svg class="icon"><use href="#i-arrow"/></svg></a><small>© <span id="year">2026</span> Novium Technologies. Made with care.</small></div></footer>
   <script src="script.js"></script>
+  <script type="module" src="build-story.js"></script>
 </body>
 </html>
