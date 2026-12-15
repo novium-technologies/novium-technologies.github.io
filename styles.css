@@ -176,3 +176,5 @@ body{color:var(--ink)}
 @media(prefers-reduced-motion:reduce){.faq-item,.faq-body,.grow-cta .grow-circle,.grow-cta .grow-arrow,.grow-cta .grow-text,.text-link .icon,.text-link .link-line::after{transition:none}}
 .demo-hint{margin:12px 0 0;max-width:470px;font-size:13px;line-height:1.5;color:#6f857a}
 .faq-body .text-link{font-size:inherit;color:var(--navy);font-weight:600}
+.brand-visual{background:#10141d}.case-grid .brand-visual .shot{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center}.brand-visual .visual-tag{background:#ffffffd9;padding:3px 7px;border-radius:3px}
+@media(max-width:640px){.case-grid .project-large.case-card .brand-visual{height:auto;aspect-ratio:1600/780}}
