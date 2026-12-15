@@ -76,3 +76,10 @@
   .build-whatsapp{margin-top:12px;width:100%;justify-content:center;padding:12px 14px;font-size:13px}
 }
 @media(prefers-reduced-motion:reduce){.build-step,.build-rail i,.build-chain span{transition:none!important}}
+
+/* Lenis smooth scrolling (MIT) */
+html.lenis,html.lenis body{height:auto}
+html.lenis.lenis-smooth{scroll-behavior:auto!important}
+.lenis.lenis-smooth [data-lenis-prevent]{overscroll-behavior:contain}
+.lenis.lenis-stopped{overflow:clip}
+.lenis.lenis-smooth iframe{pointer-events:none}
