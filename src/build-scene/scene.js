@@ -105,7 +105,7 @@ export function start(root, motion, assetBase) {
   gainSky(sky.material);
   const SU = sky.material.uniforms;
   SU.turbidity.value = 4.2; SU.rayleigh.value = 1.3; SU.mieCoefficient.value = 0.004; SU.mieDirectionalG.value = 0.78;
-  SU.cloudCoverage.value = 0.1; SU.cloudDensity.value = 0.25; SU.cloudElevation.value = 0.35; SU.cloudScale.value = 0.00018; SU.cloudSpeed.value = 0.00003;
+  SU.cloudCoverage.value = 0.3; SU.cloudDensity.value = 0.42; SU.cloudElevation.value = 0.45; SU.cloudScale.value = 0.00018; SU.cloudSpeed.value = 0.00003;
   scene.add(sky);
 
   const hemi = new THREE.HemisphereLight(0xdfe8f0, 0xb09572, 0.35);
@@ -213,7 +213,7 @@ export function start(root, motion, assetBase) {
     // Far ridges take their colour from the haze, like aerial perspective, so they never glare.
     if (mtnMat) {
       // in the evening the far side of the sky is cooler and darker than the average horizon
-      const d = lerp(1, 0.66, low), c = lerp(1, 1.12, low);
+      const d = lerp(1, 0.4, low * low), c = lerp(1, 1.2, low);
       mtnMat.color.setRGB(fogColor.r * 0.62 * d, fogColor.g * 0.66 * d, fogColor.b * 0.78 * d * c);
       mtnMat.userData.haze.value.setRGB(fogColor.r * d, fogColor.g * d, fogColor.b * d * c);
     }
@@ -423,7 +423,9 @@ export function start(root, motion, assetBase) {
     };
     obj.traverse((m) => {
       if (!m.isMesh) return;
-      m.material = m.material.clone();
+      const src = m.material;
+      m.material = src.clone();
+      m.material.userData.src = src;
       p.mats.push({ m: m.material, o: m.material.opacity, tr: m.material.transparent });
       p.meshes.push({ m, cast: m.castShadow });
     });
@@ -443,7 +445,7 @@ export function start(root, motion, assetBase) {
   };
   const tmpA = V(0, 0, 0), tmpB = V(0, 0, 0);
   let activeLift = null;
-  const applyPieces = (prog) => {
+  const applyPieces = (prog, time = 0) => {
     activeLift = null;
     for (const p of pieces) {
       const t = clamp((prog - p.t0) / (p.t1 - p.t0));
@@ -457,9 +459,19 @@ export function start(root, motion, assetBase) {
         tmpA.copy(p.from).multiplyScalar(k * k).addScaledVector(p.via, 2 * k * e);
       } else tmpA.copy(p.from).multiplyScalar(k);
       p.obj.position.copy(p.base).add(tmpA);
-      if (p.rot) {
-        const rk = p.rot.late ? 1 - smooth(clamp(t / 0.85)) : k;
-        p.obj.rotation.set(p.baseRot.x + (p.rot.x || 0) * rk, p.baseRot.y + (p.rot.y || 0) * rk, p.baseRot.z + (p.rot.z || 0) * rk);
+      // A load on the hook swings gently in the air and is steadied by the tag lines before it lands
+      let swayY = 0;
+      if (p.lift && t > 0 && t < 1 && p.from.lengthSq() > 1) {
+        const amp = Math.sin(Math.PI * clamp(t / 0.88)) * (1 - smooth(win(t, 0.7, 0.9)));
+        const ph = p.t0 * 97;
+        p.obj.position.x += Math.sin(time * 1.15 + ph) * 0.32 * amp;
+        p.obj.position.z += Math.cos(time * 0.83 + ph) * 0.2 * amp;
+        swayY = Math.sin(time * 0.6 + ph) * 0.06 * amp;
+      }
+      if (p.rot || swayY) {
+        const rk = p.rot ? (p.rot.late ? 1 - smooth(clamp(t / 0.85)) : k) : 0;
+        const r = p.rot || {};
+        p.obj.rotation.set(p.baseRot.x + (r.x || 0) * rk, p.baseRot.y + (r.y || 0) * rk + swayY, p.baseRot.z + (r.z || 0) * rk);
       }
       setFade(p, a);
       if (p.lift && t > 0.02 && t < 0.985 && (!activeLift || p.t0 > activeLift.t0)) activeLift = p;
@@ -618,6 +630,7 @@ export function start(root, motion, assetBase) {
   /* ---------- Foundations: base plates, grout and anchor bolts ---------- */
   const colXs = []; for (let f = 0; f <= BAYS; f++) colXs.push(X0 + f * BAY);
   const basePoints = [];
+  const fdn = {};
   colXs.forEach((x) => [-1, 1].forEach((s) => basePoints.push([x, s * (HALF - COL_D / 2)])));
   [X0, X0 + L].forEach((x) => [-5, 5].forEach((z) => basePoints.push([x, z])));
   {
@@ -631,7 +644,63 @@ export function start(root, motion, assetBase) {
       [[-0.15, -0.3], [0.15, -0.3], [-0.15, 0.3], [0.15, 0.3]].forEach(([dx, dz], j) => { dm.position.set(x + dx, 0.08, z + dz); dm.updateMatrix(); bolts.setMatrixAt(i * 4 + j, dm.matrix); });
     });
     [plates, pads, bolts].forEach((m) => { m.receiveShadow = true; m.castShadow = m !== pads; world.add(m); });
+    Object.assign(fdn, { plates, pads, bolts });
   }
+
+  /* ---------- Opening: setting out, formwork and the slab pour (before the first frame) ---------- */
+  // Profile boards at the corners with string lines between them, then timber formwork round the slab edge.
+  const setOut = new THREE.Group();
+  {
+    const ox = L / 2 + 2.4, oz = HALF + 2.4;
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      const cx = sx * ox, cz = sz * oz;
+      for (const [dx, dz] of [[-sx * 1.4, 0], [0, -sz * 1.4]]) {
+        setOut.add(box(0.07, 0.9, 0.07, M.timber, cx + dx, GROUND + 0.45, cz + dz));
+      }
+      setOut.add(box(0.07, 0.9, 0.07, M.timber, cx, GROUND + 0.45, cz));
+      setOut.add(box(1.5, 0.12, 0.03, M.timber, cx - sx * 0.7, GROUND + 0.78, cz));
+      setOut.add(box(0.03, 0.12, 1.5, M.timber, cx, GROUND + 0.78, cz - sz * 0.7));
+    }
+    const line = std({ color: 0xf4f1e8, roughness: 0.8 });
+    const sl = L / 2 + 1.6, sz2 = HALF + 1.6;
+    setOut.add(box(sl * 2 + 2, 0.015, 0.015, line, 0, GROUND + 0.8, sz2, false), box(sl * 2 + 2, 0.015, 0.015, line, 0, GROUND + 0.8, -sz2, false));
+    setOut.add(box(0.015, 0.015, sz2 * 2 + 2, line, sl, GROUND + 0.8, 0, false), box(0.015, 0.015, sz2 * 2 + 2, line, -sl, GROUND + 0.8, 0, false));
+    // grid pegs on every column line
+    colXs.forEach((x) => [-1, 1].forEach((sg) => setOut.add(box(0.05, 0.35, 0.05, M.timber, x, GROUND + 0.17, sg * (HALF + 0.9)))));
+    world.add(setOut);
+  }
+  const forms = new THREE.Group();
+  {
+    const fw = L + 1.6, fd = SPAN + 1.6;
+    forms.add(box(fw + 0.1, 0.4, 0.05, M.timber, 0, -0.14, fd / 2 + 0.03), box(fw + 0.1, 0.4, 0.05, M.timber, 0, -0.14, -fd / 2 - 0.03));
+    forms.add(box(0.05, 0.4, fd, M.timber, fw / 2 + 0.03, -0.14, 0), box(0.05, 0.4, fd, M.timber, -fw / 2 - 0.03, -0.14, 0));
+    // stakes holding the boards
+    for (let x = -fw / 2; x <= fw / 2 + 0.01; x += 3) for (const sg of [-1, 1]) forms.add(box(0.06, 0.55, 0.06, M.timber, x, -0.1, sg * (fd / 2 + 0.12)));
+    world.add(forms);
+  }
+  const slabWet = new THREE.Color(0.55, 0.53, 0.5), slabDry = M.slab.color.clone();
+  const edgeDry = M.slabEdge.color.clone();
+  // pre runs 0..1 through the opening; the slab rises out of the pad like a pour and dries from dark to pale
+  const applyPrelude = (pre) => {
+    setOut.visible = pre < 0.97;
+    setOut.position.y = pre < 0.06 ? -1 + smooth(pre / 0.06) : 0;
+    forms.visible = pre > 0.16 && pre < 0.96;
+    forms.position.y = -0.5 * (1 - smooth(win(pre, 0.16, 0.26))) - 0.5 * smooth(win(pre, 0.86, 0.96));
+    const pour = smooth(win(pre, 0.28, 0.66));
+    slab.visible = pour > 0.002;
+    slab.scale.y = Math.max(0.02, pour);
+    slab.position.y = -0.34 + 0.17 * slab.scale.y;
+    const dry = smooth(win(pre, 0.55, 0.98));
+    M.slab.color.copy(slabWet).lerp(slabDry, dry);
+    M.slabEdge.color.copy(slabWet).lerp(edgeDry, dry);
+    M.slab.roughness = lerp(0.55, 1, dry);
+    // anchor bolts set in the wet concrete, then grout and base plates
+    const b = smooth(win(pre, 0.6, 0.7));
+    fdn.bolts.visible = b > 0.01; fdn.bolts.scale.y = Math.max(0.01, b);
+    const pl = smooth(win(pre, 0.74, 0.88));
+    fdn.pads.visible = fdn.plates.visible = pl > 0.01;
+    fdn.pads.scale.y = fdn.plates.scale.y = Math.max(0.01, pl);
+  };
 
   /* ---------- Stage 1: primary frames (columns tilted up, rafters lifted in) ---------- */
   const colGeo = extrude(iShape(COL_D, 0.28, 0.022, 0.012), EAVE - 0.05).rotateX(-Math.PI / 2);
@@ -1084,6 +1153,14 @@ export function start(root, motion, assetBase) {
     const hl = std({ color: 0xffffff, emissive: 0xfff2d6, emissiveIntensity: 0 });
     for (const s of [-1, 1]) suv.add(box(0.05, 0.12, 0.3, hl, 2.41, 1.0, s * 0.72, false));
     suv.userData.hl = hl;
+    if (!phone) {
+      // Real headlight beams for the dusk arrival
+      const beam = new THREE.SpotLight(0xfff0d2, 0, 34, 0.42, 0.65, 1.4);
+      beam.position.set(2.45, 1.0, 0);
+      beam.target.position.set(14, 0, 0);
+      suv.add(beam, beam.target);
+      suv.userData.beam = beam;
+    }
     for (const x of [1.55, -1.45]) for (const s of [-1, 1]) { const w = wheel(0.42, 0.3); w.position.set(x, 0.42, s * 0.88); suv.add(w); suvWheels.push(w); }
     world.add(suv);
   }
@@ -1176,6 +1253,10 @@ export function start(root, motion, assetBase) {
   const craneStops = [-15, -3, 8]; // drives along as the frames go up
   const craneOutPath = pathFrom([[8, CRANE_Z], [24, 19.5], [36, 15], [40, 5], [46, 2.4], [80, 2.4], [150, 2.4], [178, 3], [190, 10], [192.8, 30], [192.8, 500]]);
   const CRANE_OUT = [0.475, 0.56];
+  // Drives in from the highway at the end of the opening, as the slab cures
+  const craneInPath = pathFrom([[192.8, 70], [192.8, 30], [190, 10], [178, 3], [150, 2.4], [80, 2.4], [46, 2.4], [40, 5], [36, 15], [24, 19.5], [8, CRANE_Z], [-15, CRANE_Z]]);
+  const CRANE_IN = [0.5, 0.97]; // of the opening
+  let preNow = 1;
   // Hook block and cable hang from the boom tip (in the scene, so they stay vertical)
   const cable = mesh(new THREE.CylinderGeometry(0.03, 0.03, 1, 5).translate(0, -0.5, 0), M.cable, false);
   const cable2 = cable.clone();
@@ -1197,7 +1278,15 @@ export function start(root, motion, assetBase) {
     crane.visible = leave < 0.999;
     cable.visible = cable2.visible = hook.visible = crane.visible;
     if (!crane.visible) return;
-    if (leave > 0) {
+    const arrive = preNow < CRANE_IN[1] ? win(preNow, CRANE_IN[0], CRANE_IN[1]) : 1;
+    if (arrive < 1) {
+      crane.visible = arrive > 0;
+      cable.visible = cable2.visible = hook.visible = crane.visible;
+      if (!crane.visible) return;
+      const u = 1 - Math.pow(1 - arrive, 2.2); // brakes gently into its first stop
+      const p = craneInPath.getPointAt(u), q = craneInPath.getPointAt(clamp(u + 0.002));
+      crane.position.copy(p); crane.lookAt(q); crane.rotateY(-Math.PI / 2);
+    } else if (leave > 0) {
       const u = easeInOut(leave);
       const p = craneOutPath.getPointAt(u), q = craneOutPath.getPointAt(clamp(u + 0.002));
       crane.position.copy(p); crane.lookAt(q); crane.rotateY(-Math.PI / 2);
@@ -1212,13 +1301,13 @@ export function start(root, motion, assetBase) {
     }
     const dx = crane.position.x - lastCraneX; lastCraneX = crane.position.x;
     craneTravel += Math.abs(dx) + (leave > 0 ? 0 : 0);
-    craneWheels.forEach((w) => { w.rotation.z = -craneDist(prog) / 0.64; });
+    craneWheels.forEach((w) => { w.rotation.z = -(craneDist(prog) - (1 - (arrive < 1 ? 1 - Math.pow(1 - arrive, 2.2) : 1)) * craneInPath.getLength()) / 0.64; });
     // Aim: the piece on the hook, otherwise where the last lift ended (slowly drifting back)
     if (activeLift) {
       activeLift.obj.localToWorld(aim.copy(activeLift.lift));
       restAim.copy(aim);
     } else aim.copy(restAim);
-    if (leave > 0) aim.set(crane.position.x + 9, 7, crane.position.z);
+    if (leave > 0 || arrive < 1) aim.copy(crane.position).addScaledVector(tmpB.set(1, 0, 0).applyQuaternion(crane.quaternion), 9).setY(7);
     crane.updateMatrixWorld(true);
     upper.getWorldPosition(pivot);
     const ax = aim.x - pivot.x, az = aim.z - pivot.z;
@@ -1495,19 +1584,54 @@ export function start(root, motion, assetBase) {
   };
 
   /* ---------- Camera ---------- */
-  // Key views at the start of each stage and at the end: angle around the building, height, distance, look height.
-  const KEYS = {
-    ang: [-58, -36, -8, 18, 34],
-    elev: [0.26, 0.31, 0.2, 0.25, 0.16],
-    dist: [0.84, 0.8, 0.76, 0.8, 0.8],
-    look: [4.2, 4.8, 4.6, 4.8, 4.6],
+  // A shot list, keyed to the scroll like an edit: each key is a framed shot, and the camera glides
+  // between them on smooth curves (ease in and out of every shot, no sudden cuts).
+  //   ang: around the building (0 = front long wall, 90 = the door end), elev: height over distance,
+  //   dist: distance against the size that fits the building, look: aim height, lx/lz: aim offset,
+  //   fov: lens (lower is longer), fol: how much the aim follows the action (crane hook, the client's car).
+  const SHOTS = [
+    // establishing: high and wide over the empty site, easing down as the slab is poured
+    { p: 0.0, ang: -70, elev: 0.36, dist: 1.12, look: 2.5, lx: 4, lz: 0, fov: 36, fol: 0 },
+    { p: 0.06, ang: -56, elev: 0.3, dist: 0.92, look: 2, lx: 2, lz: 0, fov: 34, fol: 0 },
+    // low angle beside the crane as the first frames are tilted up and the rafters lifted in
+    { p: 0.12, ang: -138, elev: 0.1, dist: 0.62, look: 5.2, lx: -6, lz: -2, fov: 31, fol: 0.3 },
+    // slow orbit along the frame line, following the lifts
+    { p: 0.2, ang: 4, elev: 0.17, dist: 0.66, look: 5, lx: 0, lz: 2, fov: 31, fol: 0.3 },
+    // high view down onto the roof framing as purlins go on
+    { p: 0.3, ang: 22, elev: 0.5, dist: 0.8, look: 3.5, lx: 0, lz: 0, fov: 32, fol: 0 },
+    // structural close-up: eye level along the side wall, girts and bracing
+    { p: 0.42, ang: 38, elev: 0.08, dist: 0.52, look: 4.6, lx: 4, lz: 0, fov: 30, fol: 0 },
+    // sheeting starts: three-quarter view
+    { p: 0.54, ang: 26, elev: 0.28, dist: 0.8, look: 4.2, lx: 0, lz: 0, fov: 32, fol: 0 },
+    { p: 0.66, ang: -6, elev: 0.15, dist: 0.7, look: 4.4, lx: -4, lz: 0, fov: 31, fol: 0 },
+    // roof sheets and trims from above the ridge line
+    { p: 0.79, ang: 28, elev: 0.34, dist: 0.8, look: 4.2, lx: 0, lz: 0, fov: 32, fol: 0 },
+    // the client's car arrives: the camera turns to meet it
+    { p: 0.9, ang: 52, elev: 0.11, dist: 0.66, look: 3.6, lx: 12, lz: 3, fov: 30, fol: 0.3 },
+    // hero: low and long at the open door, golden hour
+    { p: 0.965, ang: 64, elev: 0.055, dist: 0.6, look: 4.6, lx: 9, lz: 0, fov: 27, fol: 0 },
+    // final reveal: rise and pull back to show the whole building on its site
+    { p: 1.0, ang: 46, elev: 0.15, dist: 0.86, look: 4.2, lx: 3, lz: 0, fov: 29, fol: 0 },
+  ];
+  // Hermite curve through the keys, with tangents from the neighbours (scaled to uneven key spacing)
+  const shot = (name, p) => {
+    const n = SHOTS.length;
+    p = clamp(p);
+    let i = 0; while (i < n - 2 && p > SHOTS[i + 1].p) i++;
+    const a = SHOTS[i], b = SHOTS[i + 1], d = b.p - a.p, u = clamp((p - a.p) / d);
+    const tan = (k) => (k <= 0 || k >= n - 1 ? 0 : (SHOTS[k + 1][name] - SHOTS[k - 1][name]) / (SHOTS[k + 1].p - SHOTS[k - 1].p));
+    const u2 = u * u, u3 = u2 * u;
+    return (2 * u3 - 3 * u2 + 1) * a[name] + (u3 - 2 * u2 + u) * d * tan(i) + (-2 * u3 + 3 * u2) * b[name] + (u3 - u2) * d * tan(i + 1);
   };
-  const target = V(0, 3.5, 0);
+  const target = V(0, 3.5, 0), follow = V(0, 0, 0);
   let centered = false, viewW = 1, viewH = 1, cardSpace = 0;
   const mouse = { x: 0, y: 0, sx: 0, sy: 0 };
   if (!coarse) window.addEventListener('pointermove', (e) => { mouse.x = e.clientX / window.innerWidth - 0.5; mouse.y = e.clientY / window.innerHeight - 0.5; }, { passive: true });
   const placeCamera = (prog, t, still) => {
     const cardsBeside = !small.matches;
+    const narrow = small.matches;
+    const fov = shot('fov', prog) + (narrow ? 3 : 0);
+    if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
     const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     const freeW = cardsBeside && !centered ? 0.5 : 0.94;
     const freeH = cardsBeside || centered ? 0.9 : Math.max(0.3, (viewH - cardSpace) / viewH) * 0.92;
@@ -1516,15 +1640,27 @@ export function start(root, motion, assetBase) {
     mouse.sx += (mouse.x - mouse.sx) * 0.04; mouse.sy += (mouse.y - mouse.sy) * 0.04;
     // A slow hand-held drift so the view breathes even when the visitor stops scrolling
     const drift = still ? 0 : 1;
-    const angle = THREE.MathUtils.degToRad(spline(KEYS.ang, prog) + drift * (Math.sin(t * 0.13) * 1.1 + mouse.sx * 3));
-    const dist = fit * (small.matches ? Math.max(0.94, spline(KEYS.dist, prog)) : spline(KEYS.dist, prog)) * (1 + drift * Math.sin(t * 0.09 + 1) * 0.012);
-    const elev = spline(KEYS.elev, prog) + drift * (Math.sin(t * 0.11) * 0.008 - mouse.sy * 0.04);
-    camera.position.set(Math.sin(angle) * dist, dist * elev, Math.cos(angle) * dist);
-    target.set(0, spline(KEYS.look, prog) + drift * Math.sin(t * 0.17) * 0.12, 0);
+    const angle = THREE.MathUtils.degToRad(shot('ang', prog) + drift * (Math.sin(t * 0.13) * 1.1 + mouse.sx * 3));
+    // close shots stay a little wider on phones, where the card covers part of the view
+    const dk = shot('dist', prog);
+    const dist = fit * (narrow ? Math.max(0.84, dk * 1.06) : dk) * (1 + drift * Math.sin(t * 0.09 + 1) * 0.012);
+    const elev = Math.max(0.045, shot('elev', prog) + drift * (Math.sin(t * 0.11) * 0.006 - mouse.sy * 0.04));
+    const off = narrow ? 0.45 : 1; // a tall phone screen has little width to spare, so keep the building centred
+    const lx = shot('lx', prog) * off, lz = shot('lz', prog) * off, ly = shot('look', prog);
+    camera.position.set(lx * 0.6 + Math.sin(angle) * dist, Math.max(1.6, dist * elev), lz * 0.6 + Math.cos(angle) * dist);
+    target.set(lx, ly + drift * Math.sin(t * 0.17) * 0.12, lz);
+    // follow the action: the hook while the crane works, the client's car as it arrives
+    const fol = shot('fol', prog);
+    if (fol > 0.001) {
+      if (prog > 0.8 && suv.visible) follow.copy(suv.position).setY(2.4);
+      else if (crane.visible) follow.copy(hook.position).setY(Math.min(hook.position.y, 8));
+      else follow.copy(target);
+      target.lerp(follow, clamp(fol));
+    }
     camera.lookAt(target);
     if (centered) camera.clearViewOffset();
     else if (cardsBeside) camera.setViewOffset(viewW, viewH, -viewW * 0.14, 0, viewW, viewH);
-    else camera.setViewOffset(viewW, viewH, 0, cardSpace / 2, viewW, viewH);
+    else camera.setViewOffset(viewW, viewH, 0, (cardSpace - 52) / 2, viewW, viewH); // room for the stage bar on top
   };
 
   /* ---------- Cards ---------- */
@@ -1542,7 +1678,8 @@ export function start(root, motion, assetBase) {
         s.setAttribute('aria-hidden', i === active ? 'false' : 'true');
         const a = s.querySelector('a'); if (a) a.tabIndex = i === active ? 0 : -1;
       }
-      const local = clamp((prog - i / STEPS) * STEPS / 0.8);
+      // the first card counts tons erected, so it waits for the slab pour to finish
+      const local = i === 0 ? clamp(sceneTime(prog) * STEPS / 0.8) : clamp((prog - i / STEPS) * STEPS / 0.8);
       const m = meters[i];
       if (m) {
         const to = +m.dataset.to, max = +(m.dataset.max || to);
@@ -1573,10 +1710,17 @@ export function start(root, motion, assetBase) {
     vehPrev.set(key, [x, z]);
   };
   const tmpC = V(0, 0, 0);
-  const update = (prog, t, dt, still) => {
-    const low = applySun(prog);
+  // The first card's scroll opens with the empty site: setting out, formwork and the slab pour run
+  // over its first PRE of scroll, then the erection plays in the rest. Sun and camera follow the scroll itself.
+  const PRE = 0.085;
+  const sceneTime = (p) => (p < PRE ? 0 : p < 0.25 ? (p - PRE) / (0.25 - PRE) * 0.25 : p);
+  const update = (story, t, dt, still) => {
+    const prog = sceneTime(story);
+    preNow = clamp(story / PRE);
+    applyPrelude(preNow);
+    const low = applySun(story);
     const dusk = clamp((low - 0.55) / 0.45);
-    applyPieces(prog);
+    applyPieces(prog, t);
     updateCrane(prog, t, dt);
 
     // Trucks and the client's car
@@ -1597,6 +1741,7 @@ export function start(root, motion, assetBase) {
         if (u < 0.999) { suv.lookAt(q); suv.rotateY(-Math.PI / 2); }
         suvWheels.forEach((w) => { w.rotation.z = -u * len / 0.42; });
         suv.userData.hl.emissiveIntensity = u < 0.999 ? 2.5 : 0.6 * dusk;
+        if (suv.userData.beam) suv.userData.beam.intensity = (u < 0.999 ? 60 : 14) * (0.25 + dusk);
       }
     }
     for (const v of traffic) {
@@ -1634,12 +1779,12 @@ export function start(root, motion, assetBase) {
     } else {
       const za = HALF + 2.3;
       const sweep = smooth(win(u, 0.05, 0.55));
-      const k2 = smooth(win(u, 0.6, 0.72));
+      const k2 = smooth(win(u, 0.52, 0.62));
       const ax = lerp(lerp(X0 + 3, -X0 - 6, sweep), L / 2 + 2.6, k2), az = lerp(za, 6.2, k2);
       const bx = lerp(lerp(-X0 - 3, X0 + 6, sweep), -X0 - 6, k2), bz = lerp(-za, -za + 0.2, k2);
-      const park = smooth(win(u, 0.86, 0.95));
+      const park = smooth(win(u, 0.66, 0.8));
       const h = lerp(EAVE - 1.2, 5.2, k2) * (1 - park) + 0.9 * park;
-      placeLift(liftA, lerp(ax, L / 2 - 4, park), lerp(az, HALF + 5.2, park), h, k2 * Math.PI / 2 * (1 - park));
+      placeLift(liftA, lerp(ax, -6, park), lerp(az, HALF + 6, park), h, k2 * Math.PI / 2 * (1 - park));
       placeLift(liftB, lerp(bx, -X0 - 9, park), lerp(bz, -HALF - 4.5, park), h * (1 - k2 * 0.3), 0);
       liftOn = h > 2;
     }
@@ -1748,8 +1893,115 @@ export function start(root, motion, assetBase) {
     cabinWin.emissiveIntensity = dusk * 1.4;
     grade.uniforms.uTime.value = t;
     SU.time.value = t * 40 + 300;
-    placeCamera(prog, t, still);
+    placeCamera(story, t, still);
   };
+
+  /* ---------- On-screen guide: construction phase, progress, specs, hover names ---------- */
+  // Thirteen phases in story order (scroll fractions where each begins), matched to what the scene shows.
+  const PHASES = [
+    [0, 'Empty site'], [0.012, 'Setting out and ground prep'], [0.03, 'Slab pour'], [0.06, 'Anchor bolts and base plates'],
+    [0.085, 'Columns tilted up'], [0.15, 'Crane lifts the rafters'], [0.2, 'Bolted frame connections'],
+    [0.25, 'Roof purlins'], [0.34, 'Wall girts and bracing'], [0.5, 'Wall cladding'],
+    [0.75, 'Roof sheets'], [0.88, 'Trims, doors and site clean-up'], [0.95, 'Handed over'],
+  ];
+  const el = (tag, cls, html) => { const e = document.createElement(tag); e.className = cls; if (html) e.innerHTML = html; return e; };
+  const hud = el('div', 'build-phase');
+  hud.setAttribute('aria-hidden', 'true');
+  hud.innerHTML = '<span class="build-phase-n"><b>01</b> / 13</span><span class="build-phase-t"></span><i class="build-phase-bar"><b></b></i>';
+  const hudN = hud.querySelector('b'), hudT = hud.querySelector('.build-phase-t'), hudBar = hud.querySelector('.build-phase-bar b');
+  for (let i = 1; i < PHASES.length; i++) { const tk = document.createElement('u'); tk.style.left = (PHASES[i][0] * 100).toFixed(2) + '%'; hud.querySelector('.build-phase-bar').appendChild(tk); }
+  scene3d.appendChild(hud);
+  let lastPhase = -1;
+  const updateHud = (prog) => {
+    let ph = 0; while (ph < PHASES.length - 1 && prog >= PHASES[ph + 1][0]) ph++;
+    if (ph !== lastPhase) {
+      lastPhase = ph;
+      hudN.textContent = String(ph + 1).padStart(2, '0');
+      hudT.textContent = PHASES[ph][1];
+      hud.classList.toggle('is-done', ph === PHASES.length - 1);
+      hudT.classList.remove('is-in'); void hudT.offsetWidth; hudT.classList.add('is-in');
+    }
+    hudBar.style.transform = 'scaleX(' + clamp(prog).toFixed(4) + ')';
+  };
+  // Building specifications behind the sample-project tag
+  const tag = root.querySelector('.build-tag');
+  let specs = null;
+  if (tag) {
+    specs = el('div', 'build-specs', '<b>Sample project</b><dl>'
+      + '<dt>Size</dt><dd>48 m × 20 m, 8 bays of 6 m</dd><dt>Height</dt><dd>7 m eave, 9 m ridge</dd>'
+      + '<dt>Primary steel</dt><dd>Tapered I-section portal frames, bolted</dd><dt>Secondary</dt><dd>Galvanised purlins and girts</dd>'
+      + '<dt>Cladding</dt><dd>Ribbed metal sheet, roof skylights</dd><dt>Steel weight</dt><dd>68 t</dd></dl>');
+    specs.id = 'build-specs';
+    scene3d.appendChild(specs);
+    const btn = el('button', 'build-tag build-tag-btn', tag.innerHTML + ' <em>Specs</em>');
+    btn.type = 'button';
+    btn.setAttribute('aria-expanded', 'false');
+    btn.setAttribute('aria-controls', 'build-specs');
+    btn.addEventListener('click', () => { const open = !specs.classList.contains('is-open'); specs.classList.toggle('is-open', open); btn.setAttribute('aria-expanded', String(open)); });
+    tag.replaceWith(btn);
+    scene3d.removeAttribute('aria-hidden');
+    canvas.setAttribute('aria-hidden', 'true');
+  }
+  // Loading: a quiet line while the textures arrive, gone at the first finished picture
+  const loader = el('div', 'build-loader', '<span>Preparing the site</span><i><b></b></i>');
+  scene3d.appendChild(loader);
+  let loaded = false;
+  const loadDone = () => { if (loaded) return; loaded = true; loader.classList.add('is-gone'); setTimeout(() => loader.remove(), 900); };
+  THREE.DefaultLoadingManager.onProgress = (u, n, total) => { loader.querySelector('b').style.transform = 'scaleX(' + (n / Math.max(1, total)).toFixed(3) + ')'; };
+  THREE.DefaultLoadingManager.onLoad = () => setTimeout(loadDone, 150);
+  setTimeout(loadDone, 9000);
+  // Hover names for the parts of the building (mouse only, never in the way of scrolling)
+  const LABELS = new Map([
+    [M.frame, ['Primary steel frame', 'Tapered I-section columns and rafters']],
+    [M.plate, ['Bolted connection', 'End plates, stiffeners and base plates']],
+    [M.rod, ['Anchor bolts and bracing', 'Cast-in bolts and cross-bracing rods']],
+    [M.galv, ['Purlins and girts', 'Galvanised cold-formed secondary steel']],
+    [M.wall, ['Wall cladding', 'Ribbed metal sheet']],
+    [M.roof, ['Roof sheeting', 'Ribbed metal sheet']],
+    [M.skylight, ['Skylight', 'Translucent roof panel']],
+    [M.trim, ['Trims and flashings', 'Folded edge trims']],
+    [M.shutter, ['Roller shutter', 'Main loading door']],
+    [M.slab, ['Floor slab', 'Ground-bearing concrete']],
+    [M.grout, ['Grout pad', 'Under each base plate']],
+  ]);
+  crane.userData.label = ['Mobile crane', 'Lifts the frames, then leaves site'];
+  let hoverOn = false;
+  if (!coarse) {
+    const tip = el('div', 'build-hover', '<b></b><span></span>');
+    scene3d.appendChild(tip);
+    const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+    let pend = null, lastRay = 0;
+    const labelOf = (hit) => {
+      for (let o = hit.object; o && o !== world; o = o.parent) if (o.userData.label) return o.userData.label;
+      let m = hit.object.material;
+      if (Array.isArray(m)) m = m[hit.face ? hit.face.materialIndex : 0];
+      if (!m || m.opacity < 0.5) return null;
+      return LABELS.get(m.userData.src || m) || null;
+    };
+    const pick = () => {
+      if (!pend || dead) return;
+      const { x, y } = pend; pend = null;
+      const r = canvas.getBoundingClientRect();
+      ndc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
+      ray.setFromCamera(ndc, camera);
+      const hits = ray.intersectObject(world, true);
+      const hit = hits.find((h) => h.object.visible && h.distance < 400);
+      const lab = hit ? labelOf(hit) : null;
+      hoverOn = !!lab;
+      tip.classList.toggle('is-on', hoverOn);
+      if (lab) {
+        tip.firstChild.textContent = lab[0]; tip.lastChild.textContent = lab[1];
+        tip.style.transform = `translate(${Math.round(x - r.left + 16)}px, ${Math.round(y - r.top + 14)}px)`;
+      }
+    };
+    canvas.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'mouse') return;
+      pend = { x: e.clientX, y: e.clientY };
+      const now = performance.now();
+      if (now - lastRay > 90) { lastRay = now; requestAnimationFrame(pick); }
+    }, { passive: true });
+    canvas.addEventListener('pointerleave', () => { pend = null; hoverOn = false; tip.classList.remove('is-on'); });
+  }
 
   /* ---------- Rendering ---------- */
   let shown = 0, wanted = 0, time = 0, lastNow = 0, lastDraw = 0, visible = false, running = false, useGsap = false, paused = false;
@@ -1788,6 +2040,7 @@ export function start(root, motion, assetBase) {
     update(shown, time, dt, still);
     render();
     updateCards(shown);
+    updateHud(shown);
   };
   // Give up on 3D and show the still picture and plain cards again, never an empty box.
   let dead = false;
@@ -1868,7 +2121,6 @@ export function start(root, motion, assetBase) {
     // On phones the card covers the bottom of the scene: keep the building in the space above it.
     cardSpace = small.matches ? Math.min(h * 0.62, Math.max(...steps.map((st) => st.offsetHeight)) + 46) : 0;
     camera.aspect = w / h;
-    camera.fov = small.matches ? 34 : 32;
     camera.updateProjectionMatrix();
     if (!dead) checkedDraw(0, true);
   };
@@ -1919,7 +2171,7 @@ export function start(root, motion, assetBase) {
   if (dead) return null;
   // Used for the still picture shown when 3D can't run, and for test recordings
   const api = {
-    draw: (p, c = false, tm = null, dt = 1 / 30) => { centered = c; shown = wanted = p; if (tm !== null) time = tm; update(shown, time, dt, tm === null); render(); updateCards(shown); },
+    draw: (p, c = false, tm = null, dt = 1 / 30) => { centered = c; shown = wanted = p; if (tm !== null) time = tm; update(shown, time, dt, tm === null); render(); updateCards(shown); updateHud(shown); },
     pause: (v = true) => { paused = v; if (!v) kick(); },
     quality: () => ({ level, safe, dead, ao: !!(gtao && gtao.enabled), dpr: renderer.getPixelRatio(), fps: Q.fps, gap: Math.round(avgGap * 10) / 10 }),
   };
