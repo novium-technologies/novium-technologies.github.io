@@ -46,7 +46,7 @@ export function start(root, motion, assetBase) {
 
   let renderer;
   try {
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance', stencil: false });
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: phone, alpha: false, powerPreference: 'high-performance', stencil: false });
   } catch (e) { return null; }
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NeutralToneMapping;
@@ -85,7 +85,7 @@ export function start(root, motion, assetBase) {
   // The sky shader's radiance is scaled down so the blue survives the camera exposure.
   const gainSky = (mat) => {
     mat.uniforms.skyGain = { value: 0.5 };
-    mat.fragmentShader = mat.fragmentShader.replace('uniform float time;', 'uniform float time;\nuniform float skyGain;').replace('gl_FragColor = vec4( texColor, 1.0 );', 'gl_FragColor = vec4( texColor * skyGain, 1.0 );');
+    mat.fragmentShader = mat.fragmentShader.replace('uniform float time;', 'uniform float time;\nuniform float skyGain;').replace('gl_FragColor = vec4( texColor, 1.0 );', 'gl_FragColor = vec4( min( texColor * skyGain, vec3( 3000.0 ) ), 1.0 );');
   };
   gainSky(sky.material);
   const SU = sky.material.uniforms;
@@ -108,7 +108,7 @@ export function start(root, motion, assetBase) {
   const SUN = { elev: [52, 44, 34, 22, 9.5], az: [83, 61, 33, 7, -9] }; // kept to the camera's right so the walls catch the light
   const sunDir = V(0, 1, 0);
   const sunColor = new THREE.Color();
-  const skyEnvs = new Map();
+  const skyEnvs = new Map(), fogs = new Map();
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envScene = new THREE.Scene();
   const envSky = new Sky(); gainSky(envSky.material); envSky.scale.setScalar(1000); envScene.add(envSky);
@@ -119,6 +119,7 @@ export function start(root, motion, assetBase) {
   const fogColor = new THREE.Color();
   let mtnMat = null;
   const horizon = { r: 0, g: 0, b: 0 };
+  const FOG_DEFAULT = [1.6, 2.3, 2.8];
   // Environment light and fog colour come from the sky itself, rebuilt only when the sun moves a step.
   const updateSkyEnv = (elev, az) => {
     const key = Math.round(elev / 3) + ':' + Math.round(az / 6);
@@ -129,6 +130,8 @@ export function start(root, motion, assetBase) {
       Object.keys(SU).forEach((k) => { if (envSky.material.uniforms[k] && k !== 'sunPosition') envSky.material.uniforms[k].value = SU[k].value; });
       envSky.material.uniforms.sunPosition.value.copy(sunDir);
       const rt = pmrem.fromScene(envScene, 0, 1, 1500);
+      let fog = fogs.get(key);
+      if (!fog) {
       // Average the sky colour just above the horizon, all the way round, for the haze
       const acc = [0, 0, 0];
       const prevTarget = renderer.getRenderTarget();
@@ -144,9 +147,16 @@ export function start(root, motion, assetBase) {
       }
       renderer.setRenderTarget(prevTarget);
       renderer.toneMapping = prevTM;
-      rec = { tex: rt.texture, fog: acc.map((v) => v / (6 * 64)) };
-      skyEnvs.set(key, rec);
-    }
+      fog = acc.map((v) => v / (6 * 64));
+      // Some phones can't read half-float pixels back: use a typical daytime haze instead of black
+      if (!(fog[0] + fog[1] + fog[2] > 0.01) || fog.some((v) => !Number.isFinite(v))) fog = FOG_DEFAULT.slice();
+      fogs.set(key, fog);
+      }
+      rec = { rt, tex: rt.texture, fog };
+    } else skyEnvs.delete(key);
+    skyEnvs.set(key, rec);
+    // keep only the last few: phones (iPhones above all) drop the whole 3D view when GPU memory runs out
+    while (skyEnvs.size > 3) { const [k0, old] = skyEnvs.entries().next().value; skyEnvs.delete(k0); old.rt.dispose(); }
     scene.environment = rec.tex;
     horizon.r = rec.fog[0]; horizon.g = rec.fog[1]; horizon.b = rec.fog[2];
   };
@@ -205,7 +215,7 @@ export function start(root, motion, assetBase) {
       float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
       void main(){
         vec4 c = texture2D(tDiffuse, vUv);
-        vec2 d = vUv - 0.5; float v = smoothstep(0.85, 0.2, length(d * vec2(1.15, 1.0)));
+        vec2 d = vUv - 0.5; float v = 1.0 - smoothstep(0.2, 0.85, length(d * vec2(1.15, 1.0)));
         c.rgb *= mix(1.0 - uVig, 1.0, v);
         float l = dot(c.rgb, vec3(0.299, 0.587, 0.114));
         c.rgb = mix(vec3(l), c.rgb, uSat);
@@ -1711,17 +1721,59 @@ export function start(root, motion, assetBase) {
   /* ---------- Rendering ---------- */
   let shown = 0, wanted = 0, time = 0, lastNow = 0, lastDraw = 0, visible = false, running = false, useGsap = false, paused = false;
   let slowFrames = 0, frames = 0, level = 0;
-  const render = () => { composer.render(); };
+  // Two ways to draw: the full film look, or a plain direct render for phones whose GPU can't run the effects.
+  const forced = (new URLSearchParams(window.location.search).get('scene3d') || '').toLowerCase();
+  // Phones draw straight to the screen: lighter on memory, and it avoids the effect buffers some phone GPUs can't draw into.
+  let safe = forced === 'safe' || (phone && forced !== 'full');
+  const render = () => { if (safe) { renderer.setRenderTarget(null); renderer.render(scene, camera); } else composer.render(); };
+  // Read a few pixels straight after drawing: a frame that is all one colour means nothing really drew.
+  const gl = renderer.getContext();
+  const px = new Uint8Array(4);
+  const drewSomething = () => {
+    if (forced === 'fail') return false;
+    if (gl.isContextLost()) return false;
+    const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+    if (!w || !h) return false;
+    renderer.setRenderTarget(null);
+    let first = null, differ = false, lit = false;
+    for (const [x, y] of [[0.5, 0.3], [0.5, 0.7], [0.25, 0.5], [0.75, 0.5], [0.5, 0.5], [0.85, 0.85]]) {
+      gl.readPixels(Math.floor(w * x), Math.floor(h * y), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      if (px[0] + px[1] + px[2] > 30) lit = true;
+      const k = px[0] + ',' + px[1] + ',' + px[2];
+      if (first === null) first = k; else if (k !== first) differ = true;
+    }
+    return lit && differ;
+  };
   const draw = (dt, still = false) => {
     update(shown, time, dt, still);
     render();
     updateCards(shown);
   };
+  // Give up on 3D and show the still picture and plain cards again, never an empty box.
+  let dead = false;
+  const giveUp = () => {
+    if (dead) return;
+    dead = true; paused = true;
+    root.classList.remove('is-live');
+    try { renderer.dispose(); } catch (e) { /* ignore */ }
+  };
+  // Draw, check the result, and step down to the plain renderer (then to the picture) if it came out empty.
+  const checkedDraw = (dt, still) => {
+    try { draw(dt, still); } catch (e) { /* fall through to the check */ }
+    if (drewSomething()) return true;
+    if (!safe) {
+      safe = true;
+      try { draw(dt, still); } catch (e) { /* ignore */ }
+      if (drewSomething()) return true;
+    }
+    giveUp();
+    return false;
+  };
   // If a device struggles, step quality down instead of stuttering.
   const downgrade = () => {
     level++;
     if (level === 1 && gtao) { gtao.enabled = false; }
-    else if (level <= 2) { renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1)); composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1)); }
+    else if (level <= 2) { renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1)); if (!safe) composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1)); }
     else if (level === 3) { bloom.enabled = false; sun.shadow.mapSize.set(1024, 1024); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
   };
   const frame = (now) => {
@@ -1736,15 +1788,17 @@ export function start(root, motion, assetBase) {
       shown += (wanted - shown) * Math.min(1, dt * 8);
       if (Math.abs(wanted - shown) < 0.0003) shown = wanted;
     }
-    const t0 = performance.now();
-    draw(dt);
+    // check the picture now and then; fall back if the GPU stopped drawing
+    if (frames === 2 || frames % 150 === 149) { if (!checkedDraw(dt)) return; }
+    else {
+      try { draw(dt); } catch (e) { if (!checkedDraw(dt)) return; }
+    }
     // watch the real frame cost for the first seconds
     frames++;
     if (frames > 20 && level < 3) {
       if (dt > (Q.fps === 30 ? 0.05 : 0.034)) slowFrames++; else slowFrames = Math.max(0, slowFrames - 0.5);
       if (slowFrames > 25) { slowFrames = 0; downgrade(); }
     }
-    void t0;
   };
   const kick = () => { if (!running && visible && !paused) { running = true; lastNow = 0; requestAnimationFrame(frame); } };
 
@@ -1755,15 +1809,14 @@ export function start(root, motion, assetBase) {
     const dpr = Math.min(window.devicePixelRatio || 1, level >= 2 ? 1 : Q.dpr);
     renderer.setPixelRatio(dpr);
     renderer.setSize(w, h, false);
-    composer.setPixelRatio(dpr);
-    composer.setSize(w, h);
+    if (!safe) { composer.setPixelRatio(dpr); composer.setSize(w, h); }
     viewW = w; viewH = h;
     // On phones the card covers the bottom of the scene: keep the building in the space above it.
     cardSpace = small.matches ? Math.min(h * 0.62, Math.max(...steps.map((st) => st.offsetHeight)) + 46) : 0;
     camera.aspect = w / h;
     camera.fov = small.matches ? 34 : 32;
     camera.updateProjectionMatrix();
-    draw(0, true);
+    if (!dead) checkedDraw(0, true);
   };
   const headerH = () => (header ? header.offsetHeight : 0);
   const travel = () => stage.getBoundingClientRect().height - (window.innerHeight - headerH());
@@ -1806,14 +1859,15 @@ export function start(root, motion, assetBase) {
   window.addEventListener('resize', resize);
   small.addEventListener('change', resize);
   dots.forEach((d, i) => { d.style.cursor = 'pointer'; d.addEventListener('click', () => jumpTo(i)); });
-  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); paused = true; root.classList.remove('is-live'); });
+  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); giveUp(); });
 
   resize();
+  if (dead) return null;
   // Used for the still picture shown when 3D can't run, and for test recordings
   const api = {
     draw: (p, c = false, tm = null, dt = 1 / 30) => { centered = c; shown = wanted = p; if (tm !== null) time = tm; update(shown, time, dt, tm === null); render(); updateCards(shown); },
     pause: (v = true) => { paused = v; if (!v) kick(); },
-    quality: () => ({ level, ao: !!(gtao && gtao.enabled), dpr: renderer.getPixelRatio() }),
+    quality: () => ({ level, safe, dead, ao: !!(gtao && gtao.enabled), dpr: renderer.getPixelRatio() }),
   };
   window.__novBuild = api;
   return api;
