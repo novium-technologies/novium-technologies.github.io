@@ -123,14 +123,13 @@ export function start(root, motion, assetBase) {
   const SUN = { elev: [52, 44, 34, 22, 9.5], az: [83, 61, 33, 7, -9] }; // kept to the camera's right so the walls catch the light
   const sunDir = V(0, 1, 0);
   const sunColor = new THREE.Color();
-  const skyEnvs = new Map(), fogs = new Map();
+  const fogs = new Map();
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envScene = new THREE.Scene();
   const envSky = new Sky(); gainSky(envSky.material); envSky.scale.setScalar(1000); envScene.add(envSky);
   const probeTarget = new THREE.WebGLRenderTarget(8, 8, { type: THREE.HalfFloatType });
   const probeCam = new THREE.PerspectiveCamera(20, 1, 1, 2000);
   const probeBuf = new Uint16Array(8 * 8 * 4);
-  let envKey = null;
   const fogColor = new THREE.Color();
   let mtnMat = null;
   const horizon = { r: 0, g: 0, b: 0 };
@@ -174,24 +173,21 @@ export function start(root, motion, assetBase) {
     return fog;
   };
   for (let i = 0; i <= 48; i++) fogFor(spline(SUN.elev, i / 48), spline(SUN.az, i / 48));
-  // Environment light is rebuilt only when the sun moves a step; phones use bigger steps (fewer rebuilds).
-  const envStep = phone ? [9, 18] : [3, 6];
-  const updateSkyEnv = (elev, az) => {
+  // Environment light: a few versions along the story are prepared at load (phones fewer, to save memory),
+  // so nothing is rebuilt while scrolling; that rebuild was a visible hitch every few degrees of sun.
+  const ENV_N = phone ? 3 : 6;
+  const envAt = [];
+  for (let i = 0; i < ENV_N; i++) {
+    const pr = i / (ENV_N - 1);
+    dirFor(spline(SUN.elev, pr), spline(SUN.az, pr), sunDir);
+    setEnvSky();
+    envAt.push(pmrem.fromScene(envScene, 0, 1, 1500).texture);
+  }
+  const updateSkyEnv = (elev, az, prog) => {
     const fog = fogFor(elev, az);
     horizon.r = fog[0]; horizon.g = fog[1]; horizon.b = fog[2];
-    const key = Math.round(elev / envStep[0]) + ':' + Math.round(az / envStep[1]);
-    if (key === envKey) return;
-    envKey = key;
-    let rec = skyEnvs.get(key);
-    if (!rec) {
-      setEnvSky();
-      const rt = pmrem.fromScene(envScene, 0, 1, 1500);
-      rec = { rt, tex: rt.texture };
-    } else skyEnvs.delete(key);
-    skyEnvs.set(key, rec);
-    // keep only the last few: phones (iPhones above all) drop the whole 3D view when GPU memory runs out
-    while (skyEnvs.size > 3) { const [k0, old] = skyEnvs.entries().next().value; skyEnvs.delete(k0); old.rt.dispose(); }
-    scene.environment = rec.tex;
+    const tex = envAt[Math.round(clamp(prog) * (ENV_N - 1))];
+    if (scene.environment !== tex) scene.environment = tex;
   };
 
   const applySun = (prog) => {
@@ -206,7 +202,7 @@ export function start(root, motion, assetBase) {
     sun.color.copy(sunColor);
     sun.intensity = lerp(4.4, 3.2, low);
     hemi.intensity = lerp(0.12, 0.1, low);
-    updateSkyEnv(spline(SUN.elev, prog), spline(SUN.az, prog));
+    updateSkyEnv(spline(SUN.elev, prog), spline(SUN.az, prog), prog);
     { const l = 0.2126 * horizon.r + 0.7152 * horizon.g + 0.0722 * horizon.b, k = 0.22;
       fogColor.setRGB(lerp(horizon.r, l * 1.12, k), lerp(horizon.g, l * 0.98, k), lerp(horizon.b, l * 0.8, k), THREE.LinearSRGBColorSpace); }
     scene.fog.color.copy(fogColor);
@@ -1156,9 +1152,9 @@ export function start(root, motion, assetBase) {
     if (!phone) {
       // Real headlight beams for the dusk arrival
       const beam = new THREE.SpotLight(0xfff0d2, 0, 34, 0.42, 0.65, 1.4);
-      beam.position.set(2.45, 1.0, 0);
-      beam.target.position.set(14, 0, 0);
-      suv.add(beam, beam.target);
+      // kept in the scene and always 'on' (just dark when unused): a light that appears or disappears
+      // makes every material on the page rebuild, which froze the scroll for a moment
+      scene.add(beam, beam.target);
       suv.userData.beam = beam;
     }
     for (const x of [1.55, -1.45]) for (const s of [-1, 1]) { const w = wheel(0.42, 0.3); w.position.set(x, 0.42, s * 0.88); suv.add(w); suvWheels.push(w); }
@@ -1734,6 +1730,7 @@ export function start(root, motion, assetBase) {
     {
       const k = win(prog, TSUV[0], TSUV[1]);
       suv.visible = k > 0;
+      if (!suv.visible && suv.userData.beam) suv.userData.beam.intensity = 0;
       if (suv.visible) {
         const u = easeOut(k), len = suvPath.getLength();
         const p = suvPath.getPointAt(u), q = suvPath.getPointAt(clamp(u + 1 / len));
@@ -1741,7 +1738,12 @@ export function start(root, motion, assetBase) {
         if (u < 0.999) { suv.lookAt(q); suv.rotateY(-Math.PI / 2); }
         suvWheels.forEach((w) => { w.rotation.z = -u * len / 0.42; });
         suv.userData.hl.emissiveIntensity = u < 0.999 ? 2.5 : 0.6 * dusk;
-        if (suv.userData.beam) suv.userData.beam.intensity = (u < 0.999 ? 60 : 14) * (0.25 + dusk);
+        if (suv.userData.beam) {
+          const bm = suv.userData.beam;
+          suv.updateMatrixWorld();
+          bm.position.set(2.45, 1.0, 0).applyMatrix4(suv.matrixWorld); bm.target.position.set(14, 0, 0).applyMatrix4(suv.matrixWorld);
+          bm.intensity = (u < 0.999 ? 60 : 14) * (0.25 + dusk);
+        }
       }
     }
     for (const v of traffic) {
@@ -1978,8 +1980,11 @@ export function start(root, motion, assetBase) {
       if (!m || m.opacity < 0.5) return null;
       return LABELS.get(m.userData.src || m) || null;
     };
+    let lastScroll = 0;
+    window.addEventListener('scroll', () => { lastScroll = performance.now(); }, { passive: true });
     const pick = () => {
       if (!pend || dead) return;
+      if (performance.now() - lastScroll < 300) { tip.classList.remove('is-on'); return; } // never while scrolling
       const { x, y } = pend; pend = null;
       const r = canvas.getBoundingClientRect();
       ndc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
@@ -2004,6 +2009,114 @@ export function start(root, motion, assetBase) {
   }
 
   /* ---------- Rendering ---------- */
+  /* ---------- Speed: fewer draw calls, no first-time stalls while scrolling ---------- */
+  // 1. Anything that never moves, never hides and isn't a building piece is merged by material,
+  //    found by running the whole story once and watching what changes.
+  // 2. Tiny parts stop casting shadows (their shadows are smaller than a pixel of the shadow map).
+  // 3. Every shader and every buffer is prepared at load, behind the loading line, not mid-scroll.
+  {
+    const inPiece = new Set();
+    for (const p of pieces) for (const q of p.meshes) inPiece.add(q.m);
+    // Parts that never move against their parent (a truck's cab, a crane's boom sections, the site cabins)
+    // are merged per parent and material; wheels, hooks and anything that hides or moves stay separate.
+    const cand = [];
+    world.traverse((o) => {
+      if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || inPiece.has(o) || Array.isArray(o.material)) return;
+      o.updateMatrix();
+      cand.push({ o, m: o.matrix.clone(), v: o.visible, still: true });
+    });
+    // inside each building piece, parts fixed to the piece are merged too (the piece still moves and fades as one)
+    const pc = [];
+    for (const p of pieces) for (const q of p.meshes) {
+      const o = q.m;
+      if (o.parent !== p.obj || o.isInstancedMesh || Array.isArray(o.material)) continue;
+      o.updateMatrix();
+      pc.push({ p, q, o, m: o.matrix.clone(), v: o.visible, still: true });
+    }
+    for (let i = 0; i <= 120; i++) {
+      update(i / 120, 3 + i * 0.37, 1 / 30, false);
+      for (const c of pc) if (c.still) { c.o.updateMatrix(); if (c.o.visible !== c.v || !c.o.matrix.equals(c.m)) c.still = false; }
+      for (const c of cand) if (c.still) { c.o.updateMatrix(); if (c.o.visible !== c.v || !c.o.matrix.equals(c.m)) c.still = false; }
+    }
+    const groupsByKey = new Map();
+    for (const c of cand) {
+      if (!c.still || !c.v) continue;
+      const g = c.o.geometry, mat = c.o.material;
+      const attrs = Object.keys(g.attributes).sort().join(',');
+      const key = c.o.parent.uuid + '|' + mat.uuid + '|' + c.o.castShadow + '|' + c.o.receiveShadow + '|' + c.o.renderOrder + '|' + c.o.frustumCulled + '|' + attrs + '|' + !!g.index;
+      if (!groupsByKey.has(key)) groupsByKey.set(key, []);
+      groupsByKey.get(key).push(c.o);
+    }
+    let removed = 0;
+    for (const list of groupsByKey.values()) {
+      if (list.length < 2) continue;
+      const geos = list.map((o) => o.geometry.clone().applyMatrix4(o.matrix));
+      let g = null;
+      try { g = mergeGeometries(geos); } catch (e) { g = null; }
+      geos.forEach((x) => x.dispose());
+      if (!g) continue;
+      const first = list[0], parent = first.parent;
+      const m = new THREE.Mesh(g, first.material);
+      m.castShadow = first.castShadow; m.receiveShadow = first.receiveShadow; m.renderOrder = first.renderOrder; m.frustumCulled = first.frustumCulled;
+      parent.add(m);
+      for (const o of list) { parent.remove(o); removed++; }
+      removed--;
+    }
+    // tiny parts: no shadow casting
+    const sc = V(0, 0, 0);
+    world.traverse((o) => {
+      if (!o.isMesh || !o.castShadow || o.isInstancedMesh) return;
+      if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+      o.getWorldScale(sc);
+      if (o.geometry.boundingSphere.radius * Math.max(sc.x, sc.y, sc.z) < 0.45) o.castShadow = false;
+    });
+    for (const p of pieces) for (const q of p.meshes) { if (!q.m.geometry.boundingSphere) q.m.geometry.computeBoundingSphere(); if (q.m.geometry.boundingSphere.radius < 0.45) q.cast = false; }
+    {
+      const byKey = new Map();
+      for (const c of pc) {
+        if (!c.still || !c.v) continue;
+        const mt = c.o.material, g = c.o.geometry;
+        const key = c.p.obj.uuid + '|' + (mt.userData.src ? mt.userData.src.uuid : mt.uuid) + '|' + (mt.color ? mt.color.getHex() : '') + '|' + mt.opacity + '|' + c.q.cast + '|' + c.o.receiveShadow + '|' + c.o.renderOrder + '|' + Object.keys(g.attributes).sort().join(',') + '|' + !!g.index;
+        if (!byKey.has(key)) byKey.set(key, []);
+        byKey.get(key).push(c);
+      }
+      const touched = new Set();
+      for (const list of byKey.values()) {
+        if (list.length < 2) continue;
+        const geos = list.map((c) => c.o.geometry.clone().applyMatrix4(c.o.matrix));
+        let g = null;
+        try { g = mergeGeometries(geos); } catch (e) { g = null; }
+        geos.forEach((x) => x.dispose());
+        if (!g) continue;
+        const f = list[0];
+        const m = new THREE.Mesh(g, f.o.material);
+        m.castShadow = f.o.castShadow; m.receiveShadow = f.o.receiveShadow; m.renderOrder = f.o.renderOrder;
+        f.p.obj.add(m);
+        for (const c of list) { c.p.obj.remove(c.o); removed++; }
+        removed--;
+        touched.add(f.p);
+        m.userData.cast = f.q.cast;
+      }
+      // rebuild each touched piece's lists of meshes and materials
+      for (const p of touched) {
+        const keep = new Map(p.meshes.map((q) => [q.m, q.cast]));
+        const oldMats = new Map(p.mats.map((s2) => [s2.m, s2]));
+        p.meshes = []; p.mats = [];
+        p.obj.traverse((o) => {
+          if (!o.isMesh) return;
+          p.meshes.push({ m: o, cast: keep.has(o) ? keep.get(o) : !!o.userData.cast });
+          const s2 = oldMats.get(o.material);
+          if (s2 && !p.mats.includes(s2)) p.mats.push(s2);
+        });
+        p.alpha = -1;
+      }
+    }
+    update(0, 0, 1 / 30, true);
+  }
+  // Shadows are drawn once per frame on demand (the effects passes would otherwise redraw them)
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
+
   let shown = 0, wanted = 0, time = 0, lastNow = 0, lastDraw = 0, visible = false, running = false, useGsap = false, paused = false;
   let frames = 0, level = 0, resized = false;
   // Two ways to draw: the full film look, or a plain direct render for phones whose GPU can't run the effects.
@@ -2017,7 +2130,35 @@ export function start(root, motion, assetBase) {
     root.classList.toggle('is-plain', v);
   };
   setSafe(forced === 'safe' || (phone && forced !== 'full'));
-  const render = () => { if (safe) { renderer.setRenderTarget(null); renderer.render(scene, camera); } else composer.render(); };
+  // Prepare every shader (opaque and see-through versions) and upload every buffer now
+  {
+    const hidden = [];
+    scene.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } });
+    for (const p of pieces) for (const q of p.meshes) q.m.castShadow = q.cast;
+    renderer.shadowMap.needsUpdate = true;
+    const pmats = [];
+    for (const p of pieces) for (const s of p.mats) pmats.push(s);
+    const warm = new THREE.WebGLRenderTarget(64, 64);
+    try {
+      // both for drawing straight to the screen (phones) and into the effects buffers (computers)
+      for (const pass of [0, 1]) {
+        for (const tgt of [null, warm]) {
+          renderer.setRenderTarget(tgt);
+          renderer.compile(scene, camera);
+          renderer.shadowMap.needsUpdate = true;
+          renderer.render(scene, camera);
+        }
+        for (const s of pmats) { s.m.transparent = pass === 0 ? !s.tr : s.tr; s.m.needsUpdate = true; }
+      }
+    } catch (e) { /* warming is only a speed-up */ }
+    renderer.setRenderTarget(null);
+    warm.dispose();
+    hidden.forEach((o) => { o.visible = false; });
+    for (const p of pieces) p.alpha = -1;
+    renderer.shadowMap.needsUpdate = true;
+  }
+  let shadowTick = 0;
+  const render = () => { if (++shadowTick % (phone ? 3 : 2) === 0 || shadowTick < 3) renderer.shadowMap.needsUpdate = true; if (safe) { renderer.setRenderTarget(null); renderer.render(scene, camera); } else composer.render(); };
   // Read a few pixels straight after drawing: a frame that is all one colour means nothing really drew.
   const gl = renderer.getContext();
   const px = new Uint8Array(4);
@@ -2078,11 +2219,12 @@ export function start(root, motion, assetBase) {
     avgGap += (Math.min(gap, 100) - avgGap) * 0.08;
     const budget = 1000 / Q.fps;
     if (avgGap > budget * 1.3) { slowFor++; fastFor = 0; } else if (avgGap < budget * 1.08) { fastFor++; slowFor = Math.max(0, slowFor - 1); } else { slowFor = Math.max(0, slowFor - 1); fastFor = 0; }
-    if (slowFor > 24) {
+    if (slowFor > 14) {
       slowFor = 0; avgGap = budget;
-      if (dpr > Math.min(Q.minDpr, nativeDpr()) + 0.01) { setDpr(dpr - 0.25); drops++; }
-      else if (gtao && gtao.enabled && !safe) gtao.enabled = false;
+      if (gtao && gtao.enabled && !safe) gtao.enabled = false; // the costliest effect goes first
+      else if (dpr > Math.min(Q.minDpr, nativeDpr()) + 0.01) { setDpr(dpr - 0.25); drops++; }
       else if (bloom.enabled && !safe) bloom.enabled = false;
+      else if (SU.cloudCoverage.value > 0) SU.cloudCoverage.value = 0; // clouds cost a lot of sky pixels
       else if (Q.fps > 30) Q.fps = 30;
       level++;
     } else if (fastFor > 150 && drops < 3 && dpr < Math.min(Q.dpr, nativeDpr()) - 0.01) {
