@@ -82,4 +82,23 @@
     });
     mark();
   }
+  // The live demo sleeps when nobody uses it. Wake it quietly once a visitor is on the page,
+  // and again when they point at a demo link, so it is ready by the time they click.
+  const demoLinks = document.querySelectorAll('a.demo-link');
+  if (demoLinks.length && window.fetch) {
+    const demoUrl = demoLinks[0].href;
+    let lastPing = 0;
+    const wakeDemo = () => {
+      const now = Date.now();
+      if (now - lastPing < 60000) return;
+      lastPing = now;
+      fetch(demoUrl, { mode: 'no-cors', cache: 'no-store' }).catch(() => {});
+    };
+    window.addEventListener('load', () => setTimeout(wakeDemo, 1500));
+    demoLinks.forEach((link) => {
+      link.addEventListener('pointerenter', wakeDemo);
+      link.addEventListener('focus', wakeDemo);
+      link.addEventListener('touchstart', wakeDemo, { passive: true });
+    });
+  }
 }());

@@ -174,3 +174,5 @@ body{color:var(--ink)}
 .faq-item p{margin:0;padding:0 58px 22px 22px}
 @media(max-width:640px){.faq-item summary{padding:17px 18px}.faq-item p{padding:0 18px 18px}}
 @media(prefers-reduced-motion:reduce){.faq-item,.faq-body,.grow-cta .grow-circle,.grow-cta .grow-arrow,.grow-cta .grow-text,.text-link .icon,.text-link .link-line::after{transition:none}}
+.demo-hint{margin:12px 0 0;max-width:470px;font-size:13px;line-height:1.5;color:#6f857a}
+.faq-body .text-link{font-size:inherit;color:var(--navy);font-weight:600}
