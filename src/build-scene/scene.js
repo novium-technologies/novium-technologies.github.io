@@ -42,7 +42,9 @@ export function start(root, motion, assetBase) {
   const phone = small.matches;
   const coarse = window.matchMedia('(pointer: coarse)').matches;
   // Quality: phones and touch tablets skip ambient occlusion and use smaller shadow maps.
-  const Q = { ao: !phone && !coarse, shadow: phone ? 1024 : 2048, dpr: phone ? 1.5 : 1.75, msaa: phone ? 2 : 4, fps: phone ? 30 : 60, dust: phone ? 140 : 320 };
+  // Sharpness is set by the screen's pixel ratio: phones start near their native sharpness, and the
+  // resolution then adjusts itself to keep the frame rate smooth (see "Rendering" below).
+  const Q = { ao: !phone && !coarse, shadow: phone ? 1024 : 2048, dpr: phone ? 2 : 1.75, minDpr: phone ? 1.25 : 1, msaa: phone ? 2 : 4, fps: 60, dust: phone ? 140 : 320 };
 
   let renderer;
   try {
@@ -50,6 +52,19 @@ export function start(root, motion, assetBase) {
   } catch (e) { return null; }
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NeutralToneMapping;
+  // The direct render used on phones has no film-finish pass, so its colour grade (contrast, colour,
+  // warm shadows) is done inside the tone mapping instead: same look, no extra full-screen pass.
+  THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace(
+    'vec3 CustomToneMapping( vec3 color ) { return color; }',
+    `vec3 CustomToneMapping( vec3 color ) {
+      vec3 c = pow( clamp( NeutralToneMapping( color ), 0.0, 1.0 ), vec3( 1.0 / 2.2 ) );
+      float l = dot( c, vec3( 0.299, 0.587, 0.114 ) );
+      c = mix( vec3( l ), c, 1.12 );
+      c = clamp( ( c - 0.5 ) * 1.1 + 0.5 + 0.015, 0.0, 1.0 );
+      l = dot( c, vec3( 0.299, 0.587, 0.114 ) );
+      c += vec3( 0.018, 0.008, -0.012 ) * 0.8 * ( 1.0 - l );
+      return pow( clamp( c, 0.0, 1.0 ), vec3( 2.2 ) );
+    }`);
   renderer.toneMappingExposure = 0.78;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -120,22 +135,22 @@ export function start(root, motion, assetBase) {
   let mtnMat = null;
   const horizon = { r: 0, g: 0, b: 0 };
   const FOG_DEFAULT = [1.6, 2.3, 2.8];
-  // Environment light and fog colour come from the sky itself, rebuilt only when the sun moves a step.
-  const updateSkyEnv = (elev, az) => {
-    const key = Math.round(elev / 3) + ':' + Math.round(az / 6);
-    if (key === envKey) return;
-    envKey = key;
-    let rec = skyEnvs.get(key);
-    if (!rec) {
-      Object.keys(SU).forEach((k) => { if (envSky.material.uniforms[k] && k !== 'sunPosition') envSky.material.uniforms[k].value = SU[k].value; });
-      envSky.material.uniforms.sunPosition.value.copy(sunDir);
-      const rt = pmrem.fromScene(envScene, 0, 1, 1500);
-      let fog = fogs.get(key);
-      if (!fog) {
-      // Average the sky colour just above the horizon, all the way round, for the haze
-      const acc = [0, 0, 0];
-      const prevTarget = renderer.getRenderTarget();
-      const prevTM = renderer.toneMapping;
+  // Haze colour comes from the sky itself: average the sky just above the horizon, all the way round.
+  // It is measured once per sun step when the page loads, never while scrolling, because reading
+  // pixels back from the GPU stalls the frame (that was a big part of the stutter on phones).
+  const fogKey = (elev, az) => Math.round(elev / 3) + ':' + Math.round(az / 6);
+  const setEnvSky = () => {
+    Object.keys(SU).forEach((k) => { if (envSky.material.uniforms[k] && k !== 'sunPosition') envSky.material.uniforms[k].value = SU[k].value; });
+    envSky.material.uniforms.sunPosition.value.copy(sunDir);
+  };
+  const dirFor = (elevDeg, azDeg, out) => {
+    const e = THREE.MathUtils.degToRad(elevDeg), a = THREE.MathUtils.degToRad(azDeg);
+    return out.set(Math.cos(e) * Math.cos(a), Math.sin(e), Math.cos(e) * Math.sin(a));
+  };
+  const probeFog = () => {
+    const acc = [0, 0, 0];
+    const prevTarget = renderer.getRenderTarget();
+    try {
       for (let i = 0; i < 6; i++) {
         const a = (i / 6) * Math.PI * 2;
         probeCam.position.set(0, 0, 0);
@@ -145,20 +160,38 @@ export function start(root, motion, assetBase) {
         renderer.readRenderTargetPixels(probeTarget, 0, 0, 8, 8, probeBuf);
         for (let p = 0; p < 64; p++) for (let c = 0; c < 3; c++) acc[c] += THREE.DataUtils.fromHalfFloat(probeBuf[p * 4 + c]);
       }
-      renderer.setRenderTarget(prevTarget);
-      renderer.toneMapping = prevTM;
-      fog = acc.map((v) => v / (6 * 64));
-      // Some phones can't read half-float pixels back: use a typical daytime haze instead of black
-      if (!(fog[0] + fog[1] + fog[2] > 0.01) || fog.some((v) => !Number.isFinite(v))) fog = FOG_DEFAULT.slice();
-      fogs.set(key, fog);
-      }
-      rec = { rt, tex: rt.texture, fog };
+    } catch (e) { /* fall back below */ }
+    renderer.setRenderTarget(prevTarget);
+    let fog = acc.map((v) => v / (6 * 64));
+    // Some phones can't read half-float pixels back: use a typical daytime haze instead of black
+    if (!(fog[0] + fog[1] + fog[2] > 0.01) || fog.some((v) => !Number.isFinite(v))) fog = FOG_DEFAULT.slice();
+    return fog;
+  };
+  const fogFor = (elev, az) => {
+    const key = fogKey(elev, az);
+    let fog = fogs.get(key);
+    if (!fog) { dirFor(elev, az, sunDir); setEnvSky(); fog = probeFog(); fogs.set(key, fog); }
+    return fog;
+  };
+  for (let i = 0; i <= 48; i++) fogFor(spline(SUN.elev, i / 48), spline(SUN.az, i / 48));
+  // Environment light is rebuilt only when the sun moves a step; phones use bigger steps (fewer rebuilds).
+  const envStep = phone ? [9, 18] : [3, 6];
+  const updateSkyEnv = (elev, az) => {
+    const fog = fogFor(elev, az);
+    horizon.r = fog[0]; horizon.g = fog[1]; horizon.b = fog[2];
+    const key = Math.round(elev / envStep[0]) + ':' + Math.round(az / envStep[1]);
+    if (key === envKey) return;
+    envKey = key;
+    let rec = skyEnvs.get(key);
+    if (!rec) {
+      setEnvSky();
+      const rt = pmrem.fromScene(envScene, 0, 1, 1500);
+      rec = { rt, tex: rt.texture };
     } else skyEnvs.delete(key);
     skyEnvs.set(key, rec);
     // keep only the last few: phones (iPhones above all) drop the whole 3D view when GPU memory runs out
     while (skyEnvs.size > 3) { const [k0, old] = skyEnvs.entries().next().value; skyEnvs.delete(k0); old.rt.dispose(); }
     scene.environment = rec.tex;
-    horizon.r = rec.fog[0]; horizon.g = rec.fog[1]; horizon.b = rec.fog[2];
   };
 
   const applySun = (prog) => {
@@ -1720,11 +1753,18 @@ export function start(root, motion, assetBase) {
 
   /* ---------- Rendering ---------- */
   let shown = 0, wanted = 0, time = 0, lastNow = 0, lastDraw = 0, visible = false, running = false, useGsap = false, paused = false;
-  let slowFrames = 0, frames = 0, level = 0;
+  let frames = 0, level = 0, resized = false;
   // Two ways to draw: the full film look, or a plain direct render for phones whose GPU can't run the effects.
   const forced = (new URLSearchParams(window.location.search).get('scene3d') || '').toLowerCase();
   // Phones draw straight to the screen: lighter on memory, and it avoids the effect buffers some phone GPUs can't draw into.
-  let safe = forced === 'safe' || (phone && forced !== 'full');
+  let safe = false;
+  // The direct render grades colour in its tone mapping, and the page adds the soft vignette in CSS.
+  const setSafe = (v) => {
+    safe = v;
+    renderer.toneMapping = v ? THREE.CustomToneMapping : THREE.NeutralToneMapping;
+    root.classList.toggle('is-plain', v);
+  };
+  setSafe(forced === 'safe' || (phone && forced !== 'full'));
   const render = () => { if (safe) { renderer.setRenderTarget(null); renderer.render(scene, camera); } else composer.render(); };
   // Read a few pixels straight after drawing: a frame that is all one colour means nothing really drew.
   const gl = renderer.getContext();
@@ -1762,19 +1802,39 @@ export function start(root, motion, assetBase) {
     try { draw(dt, still); } catch (e) { /* fall through to the check */ }
     if (drewSomething()) return true;
     if (!safe) {
-      safe = true;
+      setSafe(true);
       try { draw(dt, still); } catch (e) { /* ignore */ }
       if (drewSomething()) return true;
     }
     giveUp();
     return false;
   };
-  // If a device struggles, step quality down instead of stuttering.
-  const downgrade = () => {
-    level++;
-    if (level === 1 && gtao) { gtao.enabled = false; }
-    else if (level <= 2) { renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1)); if (!safe) composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1)); }
-    else if (level === 3) { bloom.enabled = false; sun.shadow.mapSize.set(1024, 1024); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
+  // Smoothness first: watch how long frames really take and trade a little resolution for frame rate,
+  // in small steps, then win it back when the device has room again. Effects only go as a last resort.
+  let dpr = 1;
+  const nativeDpr = () => window.devicePixelRatio || 1;
+  const setDpr = (d) => {
+    dpr = clamp(d, Math.min(Q.minDpr, nativeDpr()), Math.min(Q.dpr, nativeDpr()));
+    renderer.setPixelRatio(dpr);
+    renderer.setSize(viewW, viewH, false);
+    if (!safe) { composer.setPixelRatio(dpr); composer.setSize(viewW, viewH); }
+  };
+  let avgGap = 1000 / 60, slowFor = 0, fastFor = 0, drops = 0;
+  const tune = (gap) => {
+    // pauses (tab switch, scene off screen) restart the clock, so a long gap here is a slow frame
+    avgGap += (Math.min(gap, 100) - avgGap) * 0.08;
+    const budget = 1000 / Q.fps;
+    if (avgGap > budget * 1.3) { slowFor++; fastFor = 0; } else if (avgGap < budget * 1.08) { fastFor++; slowFor = Math.max(0, slowFor - 1); } else { slowFor = Math.max(0, slowFor - 1); fastFor = 0; }
+    if (slowFor > 24) {
+      slowFor = 0; avgGap = budget;
+      if (dpr > Math.min(Q.minDpr, nativeDpr()) + 0.01) { setDpr(dpr - 0.25); drops++; }
+      else if (gtao && gtao.enabled && !safe) gtao.enabled = false;
+      else if (bloom.enabled && !safe) bloom.enabled = false;
+      else if (Q.fps > 30) Q.fps = 30;
+      level++;
+    } else if (fastFor > 150 && drops < 3 && dpr < Math.min(Q.dpr, nativeDpr()) - 0.01) {
+      fastFor = 0; setDpr(dpr + 0.25);
+    }
   };
   const frame = (now) => {
     if (!visible || paused || document.hidden) { running = false; return; }
@@ -1782,6 +1842,7 @@ export function start(root, motion, assetBase) {
     const minGap = 1000 / Q.fps - 1.5;
     if (now - lastDraw < minGap) return;
     const dt = Math.min(0.1, lastNow ? (now - lastNow) / 1000 : 1 / 60);
+    if (lastNow && frames > 10) tune(now - lastNow);
     lastNow = now; lastDraw = now;
     time += dt;
     if (!useGsap) {
@@ -1793,12 +1854,7 @@ export function start(root, motion, assetBase) {
     else {
       try { draw(dt); } catch (e) { if (!checkedDraw(dt)) return; }
     }
-    // watch the real frame cost for the first seconds
     frames++;
-    if (frames > 20 && level < 3) {
-      if (dt > (Q.fps === 30 ? 0.05 : 0.034)) slowFrames++; else slowFrames = Math.max(0, slowFrames - 0.5);
-      if (slowFrames > 25) { slowFrames = 0; downgrade(); }
-    }
   };
   const kick = () => { if (!running && visible && !paused) { running = true; lastNow = 0; requestAnimationFrame(frame); } };
 
@@ -1806,11 +1862,9 @@ export function start(root, motion, assetBase) {
     if (header) root.style.setProperty('--build-top', header.offsetHeight + 'px');
     const w = scene3d.clientWidth, h = scene3d.clientHeight;
     if (!w || !h) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, level >= 2 ? 1 : Q.dpr);
-    renderer.setPixelRatio(dpr);
-    renderer.setSize(w, h, false);
-    if (!safe) { composer.setPixelRatio(dpr); composer.setSize(w, h); }
     viewW = w; viewH = h;
+    setDpr(dpr === 1 && !resized ? Q.dpr : dpr);
+    resized = true;
     // On phones the card covers the bottom of the scene: keep the building in the space above it.
     cardSpace = small.matches ? Math.min(h * 0.62, Math.max(...steps.map((st) => st.offsetHeight)) + 46) : 0;
     camera.aspect = w / h;
@@ -1841,7 +1895,7 @@ export function start(root, motion, assetBase) {
       p: 1,
       ease: 'none',
       onUpdate: () => { shown = state.p; },
-      scrollTrigger: { trigger: stage, start: () => `top top+=${headerH()}`, end: 'bottom bottom', scrub: 0.9, invalidateOnRefresh: true },
+      scrollTrigger: { trigger: stage, start: () => `top top+=${headerH()}`, end: 'bottom bottom', scrub: coarse ? 0.4 : 0.9, invalidateOnRefresh: true },
     });
     jumpTo = (i) => (lenis ? lenis.scrollTo(stageY(i), { duration: 1.6 }) : window.scrollTo({ top: stageY(i), behavior: 'smooth' }));
     window.__novMotion = { gsap, ScrollTrigger, lenis };
@@ -1867,7 +1921,7 @@ export function start(root, motion, assetBase) {
   const api = {
     draw: (p, c = false, tm = null, dt = 1 / 30) => { centered = c; shown = wanted = p; if (tm !== null) time = tm; update(shown, time, dt, tm === null); render(); updateCards(shown); },
     pause: (v = true) => { paused = v; if (!v) kick(); },
-    quality: () => ({ level, safe, dead, ao: !!(gtao && gtao.enabled), dpr: renderer.getPixelRatio() }),
+    quality: () => ({ level, safe, dead, ao: !!(gtao && gtao.enabled), dpr: renderer.getPixelRatio(), fps: Q.fps, gap: Math.round(avgGap * 10) / 10 }),
   };
   window.__novBuild = api;
   return api;

@@ -44,6 +44,8 @@
 .build-story.is-live .build-scene{position:absolute;inset:0;border:0;border-radius:0;background:radial-gradient(ellipse at 66% 34%,#fffdf8 0,#f6f1e7 48%,#efe7d6 100%)}
 .build-story.is-live .build-fallback{display:none}
 .build-story.is-live .build-canvas{display:block;width:100%;height:100%}
+/* soft vignette for the direct render used on phones (the desktop film pass draws its own) */
+.build-story.is-plain .build-scene::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse 62% 66% at 50% 50%,transparent 45%,rgba(20,16,10,.16) 100%)}
 .build-story.is-live .build-tag{left:auto;right:max(24px,calc((100% - var(--wrap)) / 2));bottom:22px}
 .build-story.is-live .build-steps{position:absolute;z-index:2;margin:0;display:block;left:max(24px,calc((100% - var(--wrap)) / 2));top:50%;width:min(390px,38vw);transform:translateY(-50%);height:330px;pointer-events:none}
 .build-story.is-live .build-step{position:absolute;inset:auto 0 50% 0;transform:translateY(calc(50% + 26px));opacity:0;visibility:hidden;background:#fffffff2;backdrop-filter:blur(6px);transition:opacity .45s ease,transform .55s cubic-bezier(.2,.7,.2,1),visibility 0s .55s}
@@ -66,6 +68,7 @@
   .build-story.is-live .build-steps{left:16px;right:16px;width:auto;top:auto;bottom:34px;transform:none;height:auto;min-height:41%}
   .build-story.is-live .build-step{inset:auto 0 0 0;transform:translateY(22px);padding:16px 16px 14px}
   .build-story.is-live .build-step.is-active{transform:none}
+  .build-story.is-live .build-step{backdrop-filter:none;-webkit-backdrop-filter:none;background:#fffffff7}
   .build-story.is-live .build-step.is-past{transform:translateY(-22px)}
   .build-story.is-live .build-tag{right:auto;left:16px;bottom:auto;top:12px}
   .build-story.is-live .build-rail{right:16px;top:14px;transform:none;flex-direction:row}
