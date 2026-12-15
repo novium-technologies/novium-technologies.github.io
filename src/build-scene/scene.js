@@ -1585,29 +1585,21 @@ export function start(root, motion, assetBase) {
   //   ang: around the building (0 = front long wall, 90 = the door end), elev: height over distance,
   //   dist: distance against the size that fits the building, look: aim height, lx/lz: aim offset,
   //   fov: lens (lower is longer), fol: how much the aim follows the action (crane hook, the client's car).
+  // One slow orbit round the warehouse, always aimed at it: the camera keeps turning the same way,
+  // rising and settling as the building grows, and finishes low at the open door.
   const SHOTS = [
-    // establishing: high and wide over the empty site, easing down as the slab is poured
-    { p: 0.0, ang: -70, elev: 0.36, dist: 1.12, look: 2.5, lx: 4, lz: 0, fov: 36, fol: 0 },
-    { p: 0.06, ang: -56, elev: 0.3, dist: 0.92, look: 2, lx: 2, lz: 0, fov: 34, fol: 0 },
-    // low angle beside the crane as the first frames are tilted up and the rafters lifted in
-    { p: 0.12, ang: -138, elev: 0.1, dist: 0.62, look: 5.2, lx: -6, lz: -2, fov: 31, fol: 0.3 },
-    // slow orbit along the frame line, following the lifts
-    { p: 0.2, ang: 4, elev: 0.17, dist: 0.66, look: 5, lx: 0, lz: 2, fov: 31, fol: 0.3 },
-    // high view down onto the roof framing as purlins go on
-    { p: 0.3, ang: 22, elev: 0.5, dist: 0.8, look: 3.5, lx: 0, lz: 0, fov: 32, fol: 0 },
-    // structural close-up: eye level along the side wall, girts and bracing
-    { p: 0.42, ang: 38, elev: 0.08, dist: 0.52, look: 4.6, lx: 4, lz: 0, fov: 30, fol: 0 },
-    // sheeting starts: three-quarter view
-    { p: 0.54, ang: 26, elev: 0.28, dist: 0.8, look: 4.2, lx: 0, lz: 0, fov: 32, fol: 0 },
-    { p: 0.66, ang: -6, elev: 0.15, dist: 0.7, look: 4.4, lx: -4, lz: 0, fov: 31, fol: 0 },
-    // roof sheets and trims from above the ridge line
-    { p: 0.79, ang: 28, elev: 0.34, dist: 0.8, look: 4.2, lx: 0, lz: 0, fov: 32, fol: 0 },
-    // the client's car arrives: the camera turns to meet it
-    { p: 0.9, ang: 52, elev: 0.11, dist: 0.66, look: 3.6, lx: 12, lz: 3, fov: 30, fol: 0.3 },
-    // hero: low and long at the open door, golden hour
-    { p: 0.965, ang: 64, elev: 0.055, dist: 0.6, look: 4.6, lx: 9, lz: 0, fov: 27, fol: 0 },
-    // final reveal: rise and pull back to show the whole building on its site
-    { p: 1.0, ang: 46, elev: 0.15, dist: 0.86, look: 4.2, lx: 3, lz: 0, fov: 29, fol: 0 },
+    { p: 0.0, ang: -200, elev: 0.36, dist: 1.1, look: 2.5, lx: 0, lz: 0, fov: 36, fol: 0 },
+    { p: 0.06, ang: -184, elev: 0.3, dist: 0.95, look: 2.2, lx: 0, lz: 0, fov: 34, fol: 0 },
+    { p: 0.14, ang: -158, elev: 0.2, dist: 0.8, look: 4, lx: 0, lz: 0, fov: 32, fol: 0 },
+    { p: 0.24, ang: -128, elev: 0.3, dist: 0.8, look: 4, lx: 0, lz: 0, fov: 32, fol: 0 },
+    { p: 0.34, ang: -98, elev: 0.42, dist: 0.82, look: 3.8, lx: 0, lz: 0, fov: 32, fol: 0 },
+    { p: 0.46, ang: -66, elev: 0.18, dist: 0.74, look: 4.2, lx: 0, lz: 0, fov: 31, fol: 0 },
+    { p: 0.58, ang: -36, elev: 0.24, dist: 0.78, look: 4.2, lx: 0, lz: 0, fov: 31, fol: 0 },
+    { p: 0.7, ang: -10, elev: 0.3, dist: 0.8, look: 4.2, lx: 0, lz: 0, fov: 32, fol: 0 },
+    { p: 0.82, ang: 14, elev: 0.26, dist: 0.8, look: 4.2, lx: 0, lz: 0, fov: 32, fol: 0 },
+    { p: 0.92, ang: 38, elev: 0.14, dist: 0.72, look: 4.2, lx: 1, lz: 0, fov: 30, fol: 0 },
+    { p: 0.965, ang: 56, elev: 0.08, dist: 0.66, look: 4.4, lx: 2, lz: 0, fov: 28, fol: 0 },
+    { p: 1.0, ang: 66, elev: 0.15, dist: 0.86, look: 4.2, lx: 1, lz: 0, fov: 29, fol: 0 },
   ];
   // Hermite curve through the keys, with tangents from the neighbours (scaled to uneven key spacing)
   const shot = (name, p) => {
