@@ -178,3 +178,14 @@ body{color:var(--ink)}
 .faq-body .text-link{font-size:inherit;color:var(--navy);font-weight:600}
 .brand-visual{background:#10141d}.case-grid .brand-visual .shot{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center}.brand-visual .visual-tag{background:#ffffffd9;padding:3px 7px;border-radius:3px}
 @media(max-width:640px){.case-grid .project-large.case-card .brand-visual{height:auto;aspect-ratio:1600/780}}
+
+/* Our work card 01: steel frame blends into the page, no window frame or panel */
+.case-card .visual-steel{background:radial-gradient(ellipse 58% 62% at 50% 56%,#f6f1e7 0%,rgba(246,241,231,.6) 42%,rgba(246,241,231,0) 72%);border-radius:0;overflow:visible}
+.visual-steel picture{display:contents}
+.visual-steel .steel-cutout{position:relative;z-index:1;display:block;width:auto;height:auto;max-width:min(92%,700px);max-height:92%;object-fit:contain;filter:saturate(.92)}
+.visual-steel .visual-tag{left:2px;bottom:6px;z-index:2}
+.steel-legend{position:absolute;z-index:2;right:2px;bottom:4px;display:flex;gap:16px;color:#6b8a7d;font-size:10px;font-weight:600}
+.steel-legend span{display:inline-flex;align-items:center;gap:6px}
+.steel-legend i{width:14px;height:3px;border-radius:2px;background:#355d98}
+.steel-legend .lg-purlin{background:#be9835}
+@media(max-width:640px){.steel-legend{display:none}.visual-steel .steel-cutout{max-width:100%}.visual-steel .visual-tag{left:0;bottom:2px}}
